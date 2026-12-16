@@ -88,6 +88,37 @@ export interface TMDBMovieDetails {
   collectionParts: TMDBCollectionPart[];
 }
 
+export interface TMDBTrailerInfo {
+  key: string;
+  name: string;
+  type: string;
+}
+
+export interface TMDBCastMember {
+  id: number;
+  name: string;
+  character: string;
+  profilePath: string;
+}
+
+export interface TMDBRichDetails {
+  tmdbId: number;
+  mediaType: MediaType;
+  title: string;
+  tagline: string;
+  overview: string;
+  posterPath: string;
+  backdropPath: string;
+  releaseYear: string;
+  runtime: number | null;
+  voteAverage: number | null;
+  genres: string[];
+  trailer: TMDBTrailerInfo | null;
+  cast: TMDBCastMember[];
+  collectionName: string | null;
+  collectionParts: TMDBCollectionPart[];
+}
+
 export const DEFAULT_SOURCE_TAGS = ['Laptop', 'Phone', 'Flash Drive', 'Web'] as const;
 
 export const DEFAULT_CUSTOM_TAGS = ['4K', 'Weekend', 'Rewatch', 'Binge'] as const;

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signOut, User } from 'firebase/auth';
 import {
+  BarChart3,
   CheckCircle2,
   Clock,
   Film,
@@ -21,6 +22,8 @@ import { PIN_STORAGE_KEY, PinLockScreen } from './components/PinLockScreen';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { SearchHeader } from './components/SearchHeader';
 import { SettingsDrawer } from './components/SettingsDrawer';
+import { TitleDetailsModal } from './components/TitleDetailsModal';
+import { ViewingStatsModal } from './components/ViewingStatsModal';
 import { KenyanBackdrop, MaasaiBeadDivider } from './components/KenyanMotifs';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import { auth } from './lib/firebase';
@@ -44,6 +47,7 @@ import {
   MediaBucket,
   MediaCategory,
   MediaItem,
+  TMDBCollectionPart,
   TMDBMovieDetails,
   TMDBSearchResult,
   TMDBTVDetails,
@@ -142,6 +146,8 @@ export default function App() {
   const refreshInFlightRef = useRef(false);
   const checkedWaitingIdsRef = useRef<Set<string>>(new Set());
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [statsOpen, setStatsOpen] = useState(false);
+  const [detailsItem, setDetailsItem] = useState<MediaItem | null>(null);
   const [toast, setToast] = useState<PromptToast | null>(null);
 
   // Source tag presets persisted locally
@@ -728,6 +734,65 @@ export default function App() {
     await updateItemCustomTags(item.id, tags);
   };
 
+  const handleQuickAddSequel = async (part: TMDBCollectionPart) => {
+    if (!user) return;
+    const alreadyExists = items.some(
+      (i) => i.mediaType === 'movie' && i.tmdbId === part.tmdbId
+    );
+    if (alreadyExists) {
+      showToast({ message: `"${part.title}" is already in your WatchVault.` });
+      return;
+    }
+
+    try {
+      const details = await fetchTmdbMovieDetails(part.tmdbId);
+      const targetBucket: MediaBucket = part.isReleased ? 'up_next' : 'waiting';
+      const upcoming = extractMovieUpcomingRelease(details.tmdbId, details);
+
+      await createMediaItem(user.uid, {
+        tmdbId: details.tmdbId,
+        mediaType: 'movie',
+        category: details.category,
+        title: details.title || part.title,
+        posterPath: details.posterPath || part.posterPath,
+        releaseYear:
+          details.releaseYear || (part.releaseDate ? part.releaseDate.slice(0, 4) : ''),
+        bucket: targetBucket,
+        currentSeason: 1,
+        currentEpisode: 0,
+        seasonsMap: [],
+        seriesStatus: details.seriesStatus,
+        collectionId: details.collectionId,
+        collectionName: details.collectionName,
+        sequelInfo: details.sequelInfo,
+        memoryNote: '',
+        sourceTag: '',
+        watchedOrder: null,
+        customTags: [],
+        nextReleaseDate:
+          targetBucket === 'waiting'
+            ? part.releaseDate
+              ? part.releaseDate.slice(0, 10)
+              : upcoming.nextReleaseDate
+            : upcoming.nextReleaseDate,
+        nextReleaseLabel:
+          targetBucket === 'waiting'
+            ? (details.title || part.title).slice(0, 200)
+            : upcoming.nextReleaseLabel,
+      });
+
+      showToast({
+        message: `Added "${details.title || part.title}" to ${
+          targetBucket === 'waiting' ? 'Waiting' : 'Up Next'
+        }.`,
+      });
+    } catch (err: any) {
+      showToast({
+        message: err?.message || `Could not add "${part.title}".`,
+      });
+    }
+  };
+
   // Shared TMDB refresh for Waiting items (manual or silent 24h background)
   const refreshWaitingItems = useCallback(
     async (targetItems: MediaItem[], options: { silent: boolean }) => {
@@ -965,6 +1030,18 @@ export default function App() {
             })}
           </nav>
 
+          <button
+            type="button"
+            onClick={() => setStatsOpen(true)}
+            className="w-full min-h-[44px] px-3.5 rounded-2xl glass-panel flex items-center justify-between text-sm font-medium text-zinc-200 hover:text-amber-300 hover:border-amber-400/35 transition-colors"
+          >
+            <span className="flex items-center gap-2.5 whitespace-nowrap">
+              <BarChart3 className="w-4 h-4 text-amber-400" />
+              Insights
+            </span>
+            <span className="font-mono text-xs text-zinc-400">{items.length}</span>
+          </button>
+
           <div className="pt-1 space-y-3">
             <PWAInstallButton variant="full" />
           </div>
@@ -991,24 +1068,35 @@ export default function App() {
               </p>
             </div>
 
-            {activeTab === 'waiting' && (
-              <div className="flex items-center gap-3">
-                {waitingCheckMode === 'auto' && (
-                  <span className="text-xs text-zinc-400">Auto-checking dates...</span>
-                )}
-                <button
-                  type="button"
-                  disabled={refreshingWaiting || allWaitingItems.length === 0}
-                  onClick={handleRefreshWaitingUpdates}
-                  className="min-h-[42px] px-4 rounded-xl glass-input !border-amber-400/40 text-xs font-semibold text-amber-300 hover:bg-amber-500/20 disabled:opacity-50 flex items-center gap-2 transition-colors whitespace-nowrap"
-                >
-                  <RefreshCw
-                    className={`w-3.5 h-3.5 ${refreshingWaiting ? 'animate-spin' : ''}`}
-                  />
-                  {refreshingWaiting ? 'Checking TMDB...' : 'Refresh Updates'}
-                </button>
-              </div>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setStatsOpen(true)}
+                className="md:hidden min-h-[40px] px-3 rounded-xl glass-input text-xs font-medium text-zinc-200 hover:text-amber-300 flex items-center gap-1.5 transition-colors whitespace-nowrap"
+              >
+                <BarChart3 className="w-3.5 h-3.5 text-amber-400" />
+                Insights
+              </button>
+
+              {activeTab === 'waiting' && (
+                <div className="flex items-center gap-3">
+                  {waitingCheckMode === 'auto' && (
+                    <span className="text-xs text-zinc-400">Auto-checking dates...</span>
+                  )}
+                  <button
+                    type="button"
+                    disabled={refreshingWaiting || allWaitingItems.length === 0}
+                    onClick={handleRefreshWaitingUpdates}
+                    className="min-h-[42px] px-4 rounded-xl glass-input !border-amber-400/40 text-xs font-semibold text-amber-300 hover:bg-amber-500/20 disabled:opacity-50 flex items-center gap-2 transition-colors whitespace-nowrap"
+                  >
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 ${refreshingWaiting ? 'animate-spin' : ''}`}
+                    />
+                    {refreshingWaiting ? 'Checking TMDB...' : 'Refresh Updates'}
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
 
           {/* All-Tabs Custom Tag Filter Bar */}
@@ -1175,6 +1263,7 @@ export default function App() {
                   onSaveNote={handleSaveNote}
                   onUpdateCustomTags={handleUpdateCardCustomTags}
                   onEdit={handleOpenEditModal}
+                  onOpenDetails={(selected) => setDetailsItem(selected)}
                 />
               ))}
             </div>
@@ -1270,6 +1359,29 @@ export default function App() {
         }}
         onLockApp={handleLockApp}
         onSignOut={handleSignOut}
+      />
+
+      <ViewingStatsModal
+        open={statsOpen}
+        items={items}
+        onClose={() => setStatsOpen(false)}
+        onSelectTagFilter={(tag) => setSelectedFilterTags([tag])}
+        onSelectSourceFilter={(source) => {
+          setActiveTab('up_next');
+          setUpNextSourceTag(source);
+        }}
+      />
+
+      <TitleDetailsModal
+        item={
+          detailsItem
+            ? items.find((i) => i.id === detailsItem.id) ?? detailsItem
+            : null
+        }
+        existingItems={items}
+        isOnline={isOnline}
+        onClose={() => setDetailsItem(null)}
+        onQuickAddSequel={handleQuickAddSequel}
       />
       </div>
     </div>

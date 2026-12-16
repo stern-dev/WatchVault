@@ -4,6 +4,7 @@ import {
   Calendar,
   Check,
   CheckCircle2,
+  Info,
   Pencil,
   Play,
   Plus,
@@ -23,6 +24,7 @@ interface MediaCardProps {
   onSaveNote: (item: MediaItem, note: string) => Promise<void>;
   onUpdateCustomTags: (item: MediaItem, tags: string[]) => Promise<void>;
   onEdit: (item: MediaItem) => void;
+  onOpenDetails: (item: MediaItem) => void;
 }
 
 function pad2(n: number): string {
@@ -107,6 +109,7 @@ export const MediaCard: React.FC<MediaCardProps> = ({
   onSaveNote,
   onUpdateCustomTags,
   onEdit,
+  onOpenDetails,
 }) => {
   const [editingNote, setEditingNote] = useState(false);
   const [noteDraft, setNoteDraft] = useState(item.memoryNote);
@@ -233,6 +236,14 @@ export const MediaCard: React.FC<MediaCardProps> = ({
                 {item.title}
               </h3>
               <div className="flex items-center shrink-0 -mr-1.5 -mt-1">
+                <button
+                  type="button"
+                  onClick={() => onOpenDetails(item)}
+                  aria-label={`Details and trailer for ${item.title}`}
+                  className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-zinc-400 hover:text-amber-300 hover:bg-zinc-800/60 transition-colors"
+                >
+                  <Info className="w-3.5 h-3.5" />
+                </button>
                 <button
                   type="button"
                   onClick={() => setTagMenuOpen((v) => !v)}

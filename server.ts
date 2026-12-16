@@ -272,6 +272,143 @@ async function startServer() {
     }
   });
 
+  // 4. TMDB Rich Details (Trailer, Cast, Synopsis & Franchise Collection)
+  app.get('/api/tmdb/rich/:mediaType/:id', async (req: Request, res: Response) => {
+    const mediaType = String(req.params.mediaType || '');
+    const id = String(req.params.id || '');
+
+    if (mediaType !== 'movie' && mediaType !== 'tv') {
+      res.status(400).json({ error: 'Invalid mediaType. Must be movie or tv.' });
+      return;
+    }
+    if (!/^\d+$/.test(id)) {
+      res.status(400).json({ error: 'Invalid TMDB ID.' });
+      return;
+    }
+
+    try {
+      const data = await fetchTmdbJson(`/${mediaType}/${id}?append_to_response=videos,credits`);
+
+      const dateStr = mediaType === 'movie' ? data.release_date : data.first_air_date;
+      const runtime =
+        mediaType === 'movie'
+          ? typeof data.runtime === 'number' && data.runtime > 0
+            ? data.runtime
+            : null
+          : Array.isArray(data.episode_run_time) &&
+            typeof data.episode_run_time[0] === 'number' &&
+            data.episode_run_time[0] > 0
+          ? data.episode_run_time[0]
+          : typeof data.last_episode_to_air?.runtime === 'number' &&
+            data.last_episode_to_air.runtime > 0
+          ? data.last_episode_to_air.runtime
+          : null;
+
+      const genres = Array.isArray(data.genres)
+        ? data.genres
+            .map((g: any) => String(g?.name || '').trim())
+            .filter(Boolean)
+            .slice(0, 4)
+        : [];
+
+      const rawVideos = Array.isArray(data?.videos?.results) ? data.videos.results : [];
+      const validYouTubeVideos = rawVideos.filter(
+        (v: any) =>
+          v?.site === 'YouTube' &&
+          typeof v?.key === 'string' &&
+          /^[a-zA-Z0-9_-]{6,20}$/.test(v.key.trim()) &&
+          (v?.type === 'Trailer' || v?.type === 'Teaser')
+      );
+      const videoPriority = (v: any): number => {
+        if (v.type === 'Trailer' && v.official) return 0;
+        if (v.type === 'Trailer') return 1;
+        if (v.type === 'Teaser' && v.official) return 2;
+        return 3;
+      };
+      validYouTubeVideos.sort((a: any, b: any) => videoPriority(a) - videoPriority(b));
+      const bestVideo = validYouTubeVideos[0] || null;
+      const trailer = bestVideo
+        ? {
+            key: String(bestVideo.key).trim(),
+            name: String(bestVideo.name || 'Trailer'),
+            type: String(bestVideo.type || 'Trailer'),
+          }
+        : null;
+
+      const rawCast = Array.isArray(data?.credits?.cast) ? data.credits.cast : [];
+      const cast = rawCast.slice(0, 8).map((c: any) => ({
+        id: Number(c.id),
+        name: String(c.name || 'Unknown'),
+        character: String(c.character || ''),
+        profilePath: c.profile_path ? String(c.profile_path) : '',
+      }));
+
+      let collectionName: string | null = null;
+      let collectionParts: Array<{
+        tmdbId: number;
+        title: string;
+        releaseDate: string;
+        posterPath: string;
+        isReleased: boolean;
+      }> = [];
+
+      if (mediaType === 'movie' && data?.belongs_to_collection?.id) {
+        const collectionId = Number(data.belongs_to_collection.id);
+        collectionName = data.belongs_to_collection.name
+          ? String(data.belongs_to_collection.name)
+          : null;
+        try {
+          const colData = await fetchTmdbJson(`/collection/${collectionId}`);
+          const today = new Date().toISOString().slice(0, 10);
+          const rawParts = Array.isArray(colData?.parts) ? colData.parts : [];
+          const sortedParts = [...rawParts].sort((a: any, b: any) => {
+            const da = a.release_date || '9999-99-99';
+            const db = b.release_date || '9999-99-99';
+            return da.localeCompare(db);
+          });
+          collectionParts = sortedParts.map((p: any) => {
+            const rel = p.release_date ? String(p.release_date) : '';
+            return {
+              tmdbId: Number(p.id),
+              title: String(p.title || 'Untitled'),
+              releaseDate: rel,
+              posterPath: p.poster_path ? String(p.poster_path) : '',
+              isReleased: Boolean(rel && rel <= today),
+            };
+          });
+        } catch {
+          // Non-fatal if collection fetch fails
+        }
+      }
+
+      res.json({
+        tmdbId: Number(data.id),
+        mediaType,
+        title: String(
+          mediaType === 'movie' ? data.title || 'Untitled' : data.name || 'Untitled'
+        ),
+        tagline: data.tagline ? String(data.tagline).trim() : '',
+        overview: data.overview ? String(data.overview).trim() : '',
+        posterPath: data.poster_path ? String(data.poster_path) : '',
+        backdropPath: data.backdrop_path ? String(data.backdrop_path) : '',
+        releaseYear: dateStr ? String(dateStr).slice(0, 4) : '',
+        runtime,
+        voteAverage:
+          typeof data.vote_average === 'number' && data.vote_average > 0
+            ? Math.round(data.vote_average * 10) / 10
+            : null,
+        genres,
+        trailer,
+        cast,
+        collectionName,
+        collectionParts,
+      });
+    } catch (error: any) {
+      const status = error?.status || 500;
+      res.status(status).json({ error: error?.message || 'Failed to fetch rich TMDB details.' });
+    }
+  });
+
   if (process.env.NODE_ENV !== 'production') {
     const hmrDisabled = process.env.DISABLE_HMR === 'true';
     const vite = await createViteServer({

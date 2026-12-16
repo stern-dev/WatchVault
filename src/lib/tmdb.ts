@@ -1,8 +1,24 @@
-import { TMDBMovieDetails, TMDBSearchResult, TMDBTVDetails } from '../types/media';
+import {
+  MediaType,
+  TMDBMovieDetails,
+  TMDBRichDetails,
+  TMDBSearchResult,
+  TMDBTVDetails,
+} from '../types/media';
 
 export function getPosterUrl(posterPath: string | null | undefined): string | null {
   if (!posterPath || !posterPath.trim()) return null;
   return `https://image.tmdb.org/t/p/w342${posterPath}`;
+}
+
+export function getBackdropUrl(backdropPath: string | null | undefined): string | null {
+  if (!backdropPath || !backdropPath.trim()) return null;
+  return `https://image.tmdb.org/t/p/w780${backdropPath}`;
+}
+
+export function getProfileUrl(profilePath: string | null | undefined): string | null {
+  if (!profilePath || !profilePath.trim()) return null;
+  return `https://image.tmdb.org/t/p/w185${profilePath}`;
 }
 
 export async function searchTmdb(query: string): Promise<TMDBSearchResult[]> {
@@ -30,6 +46,18 @@ export async function fetchTmdbMovieDetails(tmdbId: number): Promise<TMDBMovieDe
   const data = await res.json();
   if (!res.ok) {
     throw new Error(data?.error || 'Failed to fetch movie details');
+  }
+  return data;
+}
+
+export async function fetchTmdbRichDetails(
+  mediaType: MediaType,
+  tmdbId: number
+): Promise<TMDBRichDetails> {
+  const res = await fetch(`/api/tmdb/rich/${mediaType}/${tmdbId}`);
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data?.error || 'Failed to fetch title details');
   }
   return data;
 }
