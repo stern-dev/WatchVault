@@ -1,0 +1,155 @@
+{
+  "entities": {
+    "MediaItem": {
+      "title": "MediaItem",
+      "description": "A tracked Movie, TV Show, or Animation in the user's WatchVault library.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Firestore document ID",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the vault owner",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "tmdbId": {
+          "type": "integer",
+          "description": "TMDB numeric media identifier"
+        },
+        "mediaType": {
+          "type": "string",
+          "enum": ["movie", "tv"],
+          "description": "TMDB media type",
+          "maxLength": 10
+        },
+        "category": {
+          "type": "string",
+          "enum": ["Movie", "TV Show", "Animation"],
+          "description": "Display category classification",
+          "maxLength": 20
+        },
+        "title": {
+          "type": "string",
+          "description": "Display title of the movie or series",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "posterPath": {
+          "type": "string",
+          "description": "TMDB relative poster path or empty string",
+          "maxLength": 300
+        },
+        "releaseYear": {
+          "type": "string",
+          "description": "4-digit release or first air year",
+          "maxLength": 10
+        },
+        "bucket": {
+          "type": "string",
+          "enum": ["watching", "waiting", "up_next", "watched"],
+          "description": "Current tracking status bucket",
+          "maxLength": 20
+        },
+        "currentSeason": {
+          "type": "integer",
+          "description": "Current season number (default 1)"
+        },
+        "currentEpisode": {
+          "type": "integer",
+          "description": "Current episode number or movie watch percentage (0-100)"
+        },
+        "seasonsMap": {
+          "type": "array",
+          "description": "List of seasonNumber and episodeCount mappings"
+        },
+        "seriesStatus": {
+          "type": "string",
+          "description": "TMDB series or movie release status",
+          "maxLength": 60
+        },
+        "collectionId": {
+          "type": "integer",
+          "description": "TMDB franchise collection ID or null"
+        },
+        "collectionName": {
+          "type": "string",
+          "description": "TMDB franchise collection name or null",
+          "maxLength": 200
+        },
+        "sequelInfo": {
+          "type": "string",
+          "description": "Formatted sequel status string or null",
+          "maxLength": 400
+        },
+        "memoryNote": {
+          "type": "string",
+          "description": "Personal timestamp or plot reminder note",
+          "maxLength": 1000
+        },
+        "sourceTag": {
+          "type": "string",
+          "description": "Optional viewing source tag",
+          "maxLength": 50
+        },
+        "watchedOrder": {
+          "type": "integer",
+          "description": "Chronological watch sequence integer when watched, or null"
+        },
+        "completedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore timestamp when marked watched, or null"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server timestamp of last update"
+        },
+        "hasNewRelease": {
+          "type": "boolean",
+          "description": "Optional flag set when Waiting refresh detects a new season or sequel"
+        },
+        "customTags": {
+          "type": "array",
+          "description": "Optional list of up to 15 custom user tags (1-30 chars each)"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "tmdbId",
+        "mediaType",
+        "category",
+        "title",
+        "posterPath",
+        "releaseYear",
+        "bucket",
+        "currentSeason",
+        "currentEpisode",
+        "seasonsMap",
+        "seriesStatus",
+        "collectionId",
+        "collectionName",
+        "sequelInfo",
+        "memoryNote",
+        "sourceTag",
+        "watchedOrder",
+        "completedAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/media_items/{itemId}": {
+      "schema": {
+        "$ref": "#/entities/MediaItem"
+      },
+      "description": "Single collection storing all tracked media items per authenticated user."
+    }
+  }
+}

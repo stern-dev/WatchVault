@@ -1,0 +1,170 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Default deny all access
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Global Hardened Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidCustomTags(tags) {
+      return tags is list
+        && tags.size() <= 15
+        && (
+          tags.size() == 0
+          || (
+            tags[0] is string
+            && tags[0].size() >= 1
+            && tags[0].size() <= 30
+          )
+        );
+    }
+
+    // Strict Validation Blueprint for MediaItem
+    function isValidSeasonsMap(seasons) {
+      return seasons is list
+        && seasons.size() <= 150
+        && (
+          seasons.size() == 0
+          || (
+            seasons[0] is map
+            && seasons[0].keys().hasAll(['seasonNumber', 'episodeCount'])
+            && seasons[0].keys().hasOnly(['seasonNumber', 'episodeCount'])
+            && seasons[0].seasonNumber is int
+            && seasons[0].seasonNumber >= 1
+            && seasons[0].episodeCount is int
+            && seasons[0].episodeCount >= 0
+          )
+        );
+    }
+
+    function isValidMediaItem(data) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'tmdbId', 'mediaType', 'category', 'title',
+          'posterPath', 'releaseYear', 'bucket', 'currentSeason',
+          'currentEpisode', 'seasonsMap', 'seriesStatus', 'collectionId',
+          'collectionName', 'sequelInfo', 'memoryNote', 'sourceTag',
+          'watchedOrder', 'completedAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'tmdbId', 'mediaType', 'category', 'title',
+          'posterPath', 'releaseYear', 'bucket', 'currentSeason',
+          'currentEpisode', 'seasonsMap', 'seriesStatus', 'collectionId',
+          'collectionName', 'sequelInfo', 'memoryNote', 'sourceTag',
+          'watchedOrder', 'completedAt', 'updatedAt', 'hasNewRelease',
+          'customTags'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.tmdbId is int
+        && data.tmdbId > 0
+        && data.mediaType in ['movie', 'tv']
+        && data.category in ['Movie', 'TV Show', 'Animation']
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 300
+        && data.posterPath is string
+        && data.posterPath.size() <= 300
+        && data.releaseYear is string
+        && data.releaseYear.size() <= 10
+        && data.bucket in ['watching', 'waiting', 'up_next', 'watched']
+        && data.currentSeason is int
+        && data.currentSeason >= 0
+        && data.currentSeason <= 500
+        && data.currentEpisode is int
+        && data.currentEpisode >= 0
+        && data.currentEpisode <= 5000
+        && isValidSeasonsMap(data.seasonsMap)
+        && data.seriesStatus is string
+        && data.seriesStatus.size() <= 60
+        && (data.collectionId == null || (data.collectionId is int && data.collectionId > 0))
+        && (data.collectionName == null || (data.collectionName is string && data.collectionName.size() <= 200))
+        && (data.sequelInfo == null || (data.sequelInfo is string && data.sequelInfo.size() <= 400))
+        && data.memoryNote is string
+        && data.memoryNote.size() <= 1000
+        && data.sourceTag is string
+        && data.sourceTag.size() <= 50
+        && (data.watchedOrder == null || (data.watchedOrder is int && data.watchedOrder >= 1))
+        && (data.completedAt == null || data.completedAt is timestamp)
+        && data.updatedAt is timestamp
+        && (!('hasNewRelease' in data) || data.hasNewRelease is bool)
+        && (!('customTags' in data) || isValidCustomTags(data.customTags));
+    }
+
+    match /media_items/{itemId} {
+      // Single-document read enforces valid ID and ownership
+      allow get: if isSignedIn()
+        && isValidId(itemId)
+        && existing().ownerId == request.auth.uid;
+
+      // List queries enforce ownership on every returned document
+      allow list: if isSignedIn()
+        && existing().ownerId == request.auth.uid;
+
+      // Create enforces verified user, valid ID matching doc id, schema blueprint, and server timestamp
+      allow create: if isVerifiedUser()
+        && isValidId(itemId)
+        && isValidMediaItem(incoming())
+        && incoming().id == itemId
+        && incoming().updatedAt == request.time;
+
+      // Action-based update with strict immutability and validation blueprint
+      allow update: if isVerifiedUser()
+        && isValidId(itemId)
+        && isValidMediaItem(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().tmdbId == existing().tmdbId
+        && incoming().mediaType == existing().mediaType
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Progress (+1 Ep or movie slider)
+          incoming().diff(existing()).affectedKeys().hasOnly(['currentSeason', 'currentEpisode', 'updatedAt'])
+          // Action: Inline memory note update
+          || incoming().diff(existing()).affectedKeys().hasOnly(['memoryNote', 'updatedAt'])
+          // Action: Quick custom tags update
+          || incoming().diff(existing()).affectedKeys().hasOnly(['customTags', 'updatedAt'])
+          // Action: Bucket transition (Watching / Waiting / Up Next / Watched)
+          || incoming().diff(existing()).affectedKeys().hasOnly(['bucket', 'currentSeason', 'currentEpisode', 'watchedOrder', 'completedAt', 'hasNewRelease', 'updatedAt'])
+          // Action: Waiting TMDB refresh updates
+          || incoming().diff(existing()).affectedKeys().hasOnly(['seasonsMap', 'seriesStatus', 'collectionId', 'collectionName', 'sequelInfo', 'hasNewRelease', 'updatedAt'])
+          // Action: Edit modal or JSON backup merge
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'category', 'title', 'posterPath', 'releaseYear', 'bucket',
+            'currentSeason', 'currentEpisode', 'seasonsMap', 'seriesStatus',
+            'collectionId', 'collectionName', 'sequelInfo', 'memoryNote',
+            'sourceTag', 'watchedOrder', 'completedAt', 'hasNewRelease',
+            'customTags', 'updatedAt'
+          ])
+        );
+
+      // Delete enforces verified user, valid ID, and ownership
+      allow delete: if isVerifiedUser()
+        && isValidId(itemId)
+        && existing().ownerId == request.auth.uid;
+    }
+  }
+}

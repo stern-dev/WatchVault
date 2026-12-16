@@ -1,0 +1,1129 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { onAuthStateChanged, signOut, User } from 'firebase/auth';
+import {
+  CheckCircle2,
+  Clock,
+  Film,
+  ListPlus,
+  Loader2,
+  Play,
+  RefreshCw,
+  Search,
+  Sparkles,
+  Tag,
+  X,
+} from 'lucide-react';
+import { GoogleAuthGate } from './components/GoogleAuthGate';
+import { MediaCard } from './components/MediaCard';
+import { MediaFormDraft, MediaFormModal } from './components/MediaFormModal';
+import { OfflineIndicator } from './components/OfflineIndicator';
+import { PIN_STORAGE_KEY, PinLockScreen } from './components/PinLockScreen';
+import { PWAInstallButton } from './components/PWAInstallButton';
+import { SearchHeader } from './components/SearchHeader';
+import { SettingsDrawer } from './components/SettingsDrawer';
+import { useOnlineStatus } from './hooks/useOnlineStatus';
+import { auth } from './lib/firebase';
+import {
+  createMediaItem,
+  importBackupMediaItems,
+  loadOfflineSnapshot,
+  moveItemToBucket,
+  removeMediaItem,
+  subscribeToMediaItems,
+  updateItemCustomTags,
+  updateItemMemoryNote,
+  updateItemProgress,
+  updateMediaItemDetails,
+  updateWaitingTmdbInfo,
+} from './lib/mediaStore';
+import { fetchTmdbMovieDetails, fetchTmdbTvDetails } from './lib/tmdb';
+import {
+  DEFAULT_CUSTOM_TAGS,
+  DEFAULT_SOURCE_TAGS,
+  MediaBucket,
+  MediaCategory,
+  MediaItem,
+  TMDBSearchResult,
+} from './types/media';
+
+const SOURCE_TAGS_KEY = 'watchvault_source_tags';
+const CUSTOM_TAGS_KEY = 'watchvault_custom_tags';
+
+interface PromptToast {
+  id: string;
+  message: string;
+  actionLabel?: string;
+  onAction?: () => Promise<void>;
+}
+
+const TABS: Array<{ id: MediaBucket; label: string; icon: typeof Play }> = [
+  { id: 'watching', label: 'Watching', icon: Play },
+  { id: 'waiting', label: 'Waiting', icon: Clock },
+  { id: 'up_next', label: 'Up Next', icon: ListPlus },
+  { id: 'watched', label: 'Watched', icon: CheckCircle2 },
+];
+
+export default function App() {
+  const isOnline = useOnlineStatus();
+
+  // Startup PIN state
+  const [pinChecked, setPinChecked] = useState(false);
+  const [pinUnlocked, setPinUnlocked] = useState(false);
+
+  // Firebase Auth state
+  const [authReady, setAuthReady] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+
+  // Library state
+  const [items, setItems] = useState<MediaItem[]>(() => loadOfflineSnapshot());
+  const [loadingLibrary, setLoadingLibrary] = useState(true);
+  const [firestoreError, setFirestoreError] = useState<string | null>(null);
+
+  // Navigation & filters
+  const [activeTab, setActiveTab] = useState<MediaBucket>('watching');
+  const [selectedFilterTags, setSelectedFilterTags] = useState<string[]>([]);
+  const [upNextCategory, setUpNextCategory] = useState<'All' | MediaCategory>('All');
+  const [upNextSourceTag, setUpNextSourceTag] = useState<string>('All');
+  const [watchedQuery, setWatchedQuery] = useState('');
+
+  // Modals, drawers, and feedback
+  const [formDraft, setFormDraft] = useState<MediaFormDraft | null>(null);
+  const [fetchingDetails, setFetchingDetails] = useState(false);
+  const [refreshingWaiting, setRefreshingWaiting] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [toast, setToast] = useState<PromptToast | null>(null);
+
+  // Source tag presets persisted locally
+  const [sourceTags, setSourceTags] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem(SOURCE_TAGS_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed.map(String);
+        }
+      }
+    } catch {
+      // Fallback to defaults
+    }
+    return [...DEFAULT_SOURCE_TAGS];
+  });
+
+  // Custom tag presets persisted locally + merged with synced Firestore tags
+  const [customTagPresets, setCustomTagPresets] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem(CUSTOM_TAGS_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          return parsed.map(String);
+        }
+      }
+    } catch {
+      // Fallback to defaults
+    }
+    return [...DEFAULT_CUSTOM_TAGS];
+  });
+
+  const handleUpdateSourceTags = (next: string[]) => {
+    setSourceTags(next);
+    try {
+      localStorage.setItem(SOURCE_TAGS_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage error
+    }
+  };
+
+  const handleUpdateCustomTagPresets = useCallback((next: string[]) => {
+    setCustomTagPresets(next);
+    try {
+      localStorage.setItem(CUSTOM_TAGS_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage error
+    }
+  }, []);
+
+  // Validate persisted PIN token on launch
+  useEffect(() => {
+    let active = true;
+    const checkStoredPin = async () => {
+      const storedToken = localStorage.getItem(PIN_STORAGE_KEY);
+      if (!storedToken) {
+        if (active) {
+          setPinUnlocked(false);
+          setPinChecked(true);
+        }
+        return;
+      }
+      if (!navigator.onLine) {
+        if (active) {
+          setPinUnlocked(true);
+          setPinChecked(true);
+        }
+        return;
+      }
+      try {
+        const res = await fetch('/api/pin/validate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token: storedToken }),
+        });
+        if (!active) return;
+        if (res.ok) {
+          setPinUnlocked(true);
+        } else {
+          localStorage.removeItem(PIN_STORAGE_KEY);
+          setPinUnlocked(false);
+        }
+      } catch {
+        // Offline / server unreachable: keep cached token unlocked for offline browsing
+        if (active) setPinUnlocked(true);
+      } finally {
+        if (active) setPinChecked(true);
+      }
+    };
+    checkStoredPin();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Subscribe to Firebase Auth
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (nextUser) => {
+      setUser(nextUser);
+      setAuthReady(true);
+      if (nextUser) {
+        const cached = loadOfflineSnapshot(nextUser.uid);
+        if (cached.length > 0) setItems(cached);
+      }
+    });
+    return unsub;
+  }, []);
+
+  // Subscribe to Firestore media_items when authenticated
+  useEffect(() => {
+    if (!authReady) return;
+    if (!user) {
+      setLoadingLibrary(false);
+      return;
+    }
+
+    setLoadingLibrary(true);
+    setFirestoreError(null);
+    const unsub = subscribeToMediaItems(
+      user.uid,
+      (liveItems) => {
+        setItems(liveItems);
+        setLoadingLibrary(false);
+      },
+      (err) => {
+        setLoadingLibrary(false);
+        setFirestoreError(err.message);
+      }
+    );
+
+    return unsub;
+  }, [authReady, user]);
+
+  const showToast = useCallback((next: Omit<PromptToast, 'id'>, durationMs = 6000) => {
+    const id = String(Date.now());
+    setToast({ id, ...next });
+    if (durationMs > 0) {
+      setTimeout(() => {
+        setToast((curr) => (curr?.id === id ? null : curr));
+      }, durationMs);
+    }
+  }, []);
+
+  const maxWatchedOrder = useMemo(() => {
+    let max = 0;
+    for (const item of items) {
+      if (typeof item.watchedOrder === 'number' && item.watchedOrder > max) {
+        max = item.watchedOrder;
+      }
+    }
+    return max;
+  }, [items]);
+
+  const counts = useMemo(() => {
+    const c: Record<MediaBucket, number> = {
+      watching: 0,
+      waiting: 0,
+      up_next: 0,
+      watched: 0,
+    };
+    for (const item of items) {
+      c[item.bucket] += 1;
+    }
+    return c;
+  }, [items]);
+
+  const allCustomTags = useMemo(() => {
+    const seen = new Set<string>();
+    const combined: string[] = [];
+    for (const tag of customTagPresets) {
+      const key = tag.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        combined.push(tag);
+      }
+    }
+    for (const item of items) {
+      for (const tag of item.customTags || []) {
+        const key = tag.toLowerCase();
+        if (!seen.has(key)) {
+          seen.add(key);
+          combined.push(tag);
+        }
+      }
+    }
+    return combined;
+  }, [customTagPresets, items]);
+
+  const matchesSelectedTags = useCallback(
+    (item: MediaItem) => {
+      if (selectedFilterTags.length === 0) return true;
+      const itemTagKeys = new Set((item.customTags || []).map((t) => t.toLowerCase()));
+      return selectedFilterTags.every((t) => itemTagKeys.has(t.toLowerCase()));
+    },
+    [selectedFilterTags]
+  );
+
+  const toggleFilterTag = (tag: string) => {
+    setSelectedFilterTags((prev) => {
+      const exists = prev.some((t) => t.toLowerCase() === tag.toLowerCase());
+      return exists
+        ? prev.filter((t) => t.toLowerCase() !== tag.toLowerCase())
+        : [...prev, tag];
+    });
+  };
+
+  const watchingItems = useMemo(
+    () =>
+      items
+        .filter((i) => i.bucket === 'watching')
+        .filter(matchesSelectedTags)
+        .sort((a, b) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0)),
+    [items, matchesSelectedTags]
+  );
+
+  const waitingItems = useMemo(
+    () =>
+      items
+        .filter((i) => i.bucket === 'waiting')
+        .filter(matchesSelectedTags)
+        .sort((a, b) => {
+          if (Boolean(a.hasNewRelease) !== Boolean(b.hasNewRelease)) {
+            return a.hasNewRelease ? -1 : 1;
+          }
+          return Number(b.updatedAt || 0) - Number(a.updatedAt || 0);
+        }),
+    [items, matchesSelectedTags]
+  );
+
+  const upNextItems = useMemo(
+    () =>
+      items
+        .filter((i) => i.bucket === 'up_next')
+        .filter((i) => upNextCategory === 'All' || i.category === upNextCategory)
+        .filter((i) => upNextSourceTag === 'All' || i.sourceTag === upNextSourceTag)
+        .filter(matchesSelectedTags)
+        .sort((a, b) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0)),
+    [items, upNextCategory, upNextSourceTag, matchesSelectedTags]
+  );
+
+  const watchedItems = useMemo(() => {
+    const q = watchedQuery.trim().toLowerCase();
+    return items
+      .filter((i) => i.bucket === 'watched')
+      .filter(matchesSelectedTags)
+      .filter((i) => !q || i.title.toLowerCase().includes(q) || i.memoryNote.toLowerCase().includes(q))
+      .sort((a, b) => (b.watchedOrder ?? 0) - (a.watchedOrder ?? 0));
+  }, [items, watchedQuery, matchesSelectedTags]);
+
+  const handleLockApp = () => {
+    localStorage.removeItem(PIN_STORAGE_KEY);
+    setPinUnlocked(false);
+  };
+
+  const handleSignOut = async () => {
+    setSettingsOpen(false);
+    await signOut(auth);
+  };
+
+  // Search selection -> open Add or Edit Modal
+  const handleSelectSearchResult = async (
+    result: TMDBSearchResult,
+    existingItem?: MediaItem
+  ) => {
+    if (existingItem) {
+      setFormDraft({
+        mode: 'edit',
+        existingItem,
+        tmdbId: existingItem.tmdbId,
+        mediaType: existingItem.mediaType,
+        category: existingItem.category,
+        title: existingItem.title,
+        posterPath: existingItem.posterPath,
+        releaseYear: existingItem.releaseYear,
+        bucket: existingItem.bucket,
+        currentSeason: existingItem.currentSeason,
+        currentEpisode: existingItem.currentEpisode,
+        seasonsMap: existingItem.seasonsMap,
+        seriesStatus: existingItem.seriesStatus,
+        collectionId: existingItem.collectionId,
+        collectionName: existingItem.collectionName,
+        sequelInfo: existingItem.sequelInfo,
+        memoryNote: existingItem.memoryNote,
+        sourceTag: existingItem.sourceTag,
+        customTags: existingItem.customTags || [],
+      });
+      showToast({
+        message: `"${existingItem.title}" is already in ${existingItem.bucket.replace('_', ' ')}.`,
+      });
+      return;
+    }
+
+    setFetchingDetails(true);
+    try {
+      if (result.mediaType === 'tv') {
+        const details = await fetchTmdbTvDetails(result.tmdbId);
+        setFormDraft({
+          mode: 'create',
+          tmdbId: details.tmdbId,
+          mediaType: 'tv',
+          category: result.category === 'Animation' ? 'Animation' : details.category,
+          title: details.title || result.title,
+          posterPath: details.posterPath || result.posterPath,
+          releaseYear: details.releaseYear || result.releaseYear,
+          bucket: 'watching',
+          currentSeason: 1,
+          currentEpisode: 0,
+          seasonsMap: details.seasonsMap,
+          seriesStatus: details.seriesStatus,
+          collectionId: null,
+          collectionName: null,
+          sequelInfo: null,
+          memoryNote: '',
+          sourceTag: '',
+          customTags: [],
+        });
+      } else {
+        const details = await fetchTmdbMovieDetails(result.tmdbId);
+        setFormDraft({
+          mode: 'create',
+          tmdbId: details.tmdbId,
+          mediaType: 'movie',
+          category: result.category === 'Animation' ? 'Animation' : details.category,
+          title: details.title || result.title,
+          posterPath: details.posterPath || result.posterPath,
+          releaseYear: details.releaseYear || result.releaseYear,
+          bucket: 'up_next',
+          currentSeason: 1,
+          currentEpisode: 0,
+          seasonsMap: [],
+          seriesStatus: details.seriesStatus,
+          collectionId: details.collectionId,
+          collectionName: details.collectionName,
+          sequelInfo: details.sequelInfo,
+          memoryNote: '',
+          sourceTag: '',
+          customTags: [],
+        });
+      }
+    } catch (err: any) {
+      showToast({
+        message: err?.message || 'Could not load TMDB details.',
+      });
+    } finally {
+      setFetchingDetails(false);
+    }
+  };
+
+  const handleOpenEditModal = (item: MediaItem) => {
+    setFormDraft({
+      mode: 'edit',
+      existingItem: item,
+      tmdbId: item.tmdbId,
+      mediaType: item.mediaType,
+      category: item.category,
+      title: item.title,
+      posterPath: item.posterPath,
+      releaseYear: item.releaseYear,
+      bucket: item.bucket,
+      currentSeason: item.currentSeason,
+      currentEpisode: item.currentEpisode,
+      seasonsMap: item.seasonsMap,
+      seriesStatus: item.seriesStatus,
+      collectionId: item.collectionId,
+      collectionName: item.collectionName,
+      sequelInfo: item.sequelInfo,
+      memoryNote: item.memoryNote,
+      sourceTag: item.sourceTag,
+      customTags: item.customTags || [],
+    });
+  };
+
+  const registerNewCustomTags = useCallback(
+    (tags: string[]) => {
+      const additions = tags.filter(
+        (t) => !customTagPresets.some((p) => p.toLowerCase() === t.toLowerCase())
+      );
+      if (additions.length > 0) {
+        handleUpdateCustomTagPresets([...customTagPresets, ...additions]);
+      }
+    },
+    [customTagPresets, handleUpdateCustomTagPresets]
+  );
+
+  const handleSubmitForm = async (values: {
+    category: MediaCategory;
+    bucket: MediaBucket;
+    currentSeason: number;
+    currentEpisode: number;
+    memoryNote: string;
+    sourceTag: string;
+    customTags: string[];
+  }) => {
+    if (!user || !formDraft) return;
+    registerNewCustomTags(values.customTags);
+    if (formDraft.mode === 'create') {
+      await createMediaItem(user.uid, {
+        tmdbId: formDraft.tmdbId,
+        mediaType: formDraft.mediaType,
+        category: values.category,
+        title: formDraft.title,
+        posterPath: formDraft.posterPath,
+        releaseYear: formDraft.releaseYear,
+        bucket: values.bucket,
+        currentSeason: values.currentSeason,
+        currentEpisode: values.currentEpisode,
+        seasonsMap: formDraft.seasonsMap,
+        seriesStatus: formDraft.seriesStatus,
+        collectionId: formDraft.collectionId,
+        collectionName: formDraft.collectionName,
+        sequelInfo: formDraft.sequelInfo,
+        memoryNote: values.memoryNote,
+        sourceTag: values.sourceTag,
+        watchedOrder: values.bucket === 'watched' ? maxWatchedOrder + 1 : null,
+        customTags: values.customTags,
+      });
+      setActiveTab(values.bucket);
+    } else if (formDraft.existingItem) {
+      await updateMediaItemDetails(
+        formDraft.existingItem,
+        values,
+        maxWatchedOrder + 1
+      );
+    }
+  };
+
+  const handleDeleteItem = async (item: MediaItem) => {
+    await removeMediaItem(item.id);
+    showToast({ message: `Removed "${item.title}" from WatchVault.` });
+  };
+
+  // +1 Ep handler with automatic season rollover & end-of-season prompt
+  const handleIncrementEpisode = async (item: MediaItem) => {
+    const sortedSeasons = [...(item.seasonsMap || [])].sort(
+      (a, b) => a.seasonNumber - b.seasonNumber
+    );
+    const currSeasonEntry = sortedSeasons.find(
+      (s) => s.seasonNumber === item.currentSeason
+    );
+    const nextEp = item.currentEpisode + 1;
+
+    if (currSeasonEntry && currSeasonEntry.episodeCount > 0 && nextEp > currSeasonEntry.episodeCount) {
+      const nextSeasonEntry = sortedSeasons.find(
+        (s) => s.seasonNumber > item.currentSeason && s.episodeCount > 0
+      );
+      if (nextSeasonEntry) {
+        await updateItemProgress(item.id, nextSeasonEntry.seasonNumber, 1);
+        showToast({
+          message: `Rolled over to ${item.title} S${String(
+            nextSeasonEntry.seasonNumber
+          ).padStart(2, '0')} E01`,
+        });
+        return;
+      }
+
+      // Final episode of latest available season reached!
+      await updateItemProgress(item.id, item.currentSeason, currSeasonEntry.episodeCount);
+      const isReturning =
+        item.seriesStatus === 'Returning Series' || item.seriesStatus === 'In Production';
+
+      if (isReturning) {
+        showToast(
+          {
+            message: 'Caught up! Move to Waiting for Next Season?',
+            actionLabel: 'Move to Waiting',
+            onAction: async () => {
+              await moveItemToBucket(item, 'waiting', maxWatchedOrder + 1, {
+                currentSeason: item.currentSeason,
+                currentEpisode: currSeasonEntry.episodeCount,
+                hasNewRelease: false,
+              });
+              setToast(null);
+            },
+          },
+          10000
+        );
+      } else {
+        showToast(
+          {
+            message: 'Series finished! Move to Watched?',
+            actionLabel: 'Move to Watched',
+            onAction: async () => {
+              await moveItemToBucket(item, 'watched', maxWatchedOrder + 1, {
+                currentSeason: item.currentSeason,
+                currentEpisode: currSeasonEntry.episodeCount,
+              });
+              setToast(null);
+            },
+          },
+          10000
+        );
+      }
+      return;
+    }
+
+    // Normal increment within current season
+    await updateItemProgress(item.id, item.currentSeason, nextEp);
+
+    // Also check if this increment just hit the exact final episode of the entire available series
+    if (currSeasonEntry && currSeasonEntry.episodeCount > 0 && nextEp === currSeasonEntry.episodeCount) {
+      const hasLaterSeason = sortedSeasons.some(
+        (s) => s.seasonNumber > item.currentSeason && s.episodeCount > 0
+      );
+      if (!hasLaterSeason) {
+        const isReturning =
+          item.seriesStatus === 'Returning Series' || item.seriesStatus === 'In Production';
+        if (isReturning) {
+          showToast(
+            {
+              message: 'Caught up! Move to Waiting for Next Season?',
+              actionLabel: 'Move to Waiting',
+              onAction: async () => {
+                await moveItemToBucket(item, 'waiting', maxWatchedOrder + 1, {
+                  currentSeason: item.currentSeason,
+                  currentEpisode: nextEp,
+                  hasNewRelease: false,
+                });
+                setToast(null);
+              },
+            },
+            10000
+          );
+        } else {
+          showToast(
+            {
+              message: 'Series finished! Move to Watched?',
+              actionLabel: 'Move to Watched',
+              onAction: async () => {
+                await moveItemToBucket(item, 'watched', maxWatchedOrder + 1, {
+                  currentSeason: item.currentSeason,
+                  currentEpisode: nextEp,
+                });
+                setToast(null);
+              },
+            },
+            10000
+          );
+        }
+      }
+    }
+  };
+
+  const handleUpdateMovieProgress = async (item: MediaItem, percent: number) => {
+    await updateItemProgress(item.id, item.currentSeason, percent);
+  };
+
+  const handleMoveBucket = async (item: MediaItem, targetBucket: MediaBucket) => {
+    await moveItemToBucket(item, targetBucket, maxWatchedOrder + 1, {
+      hasNewRelease: false,
+    });
+    if (targetBucket === 'watched') {
+      showToast({ message: `Marked "${item.title}" as Watched (#${maxWatchedOrder + 1}).` });
+    }
+  };
+
+  const handleSaveNote = async (item: MediaItem, note: string) => {
+    await updateItemMemoryNote(item.id, note);
+  };
+
+  const handleUpdateCardCustomTags = async (item: MediaItem, tags: string[]) => {
+    registerNewCustomTags(tags);
+    await updateItemCustomTags(item.id, tags);
+  };
+
+  // Manual Refresh Updates in Waiting Tab
+  const handleRefreshWaitingUpdates = async () => {
+    if (refreshingWaiting || waitingItems.length === 0) return;
+    if (!isOnline) {
+      showToast({ message: 'Connect to the internet to check TMDB for updates.' });
+      return;
+    }
+
+    setRefreshingWaiting(true);
+    let newReleasesCount = 0;
+
+    try {
+      for (const item of waitingItems) {
+        try {
+          if (item.mediaType === 'tv') {
+            const details = await fetchTmdbTvDetails(item.tmdbId);
+            const oldMaxSeason = Math.max(
+              0,
+              ...(item.seasonsMap || []).map((s) => s.seasonNumber)
+            );
+            const newMaxSeason = Math.max(
+              0,
+              ...(details.seasonsMap || []).map((s) => s.seasonNumber)
+            );
+            const oldTotalEps = (item.seasonsMap || []).reduce(
+              (acc, s) => acc + s.episodeCount,
+              0
+            );
+            const newTotalEps = (details.seasonsMap || []).reduce(
+              (acc, s) => acc + s.episodeCount,
+              0
+            );
+            const hasMoreContent =
+              newMaxSeason > oldMaxSeason || newTotalEps > oldTotalEps;
+            const flagged = Boolean(item.hasNewRelease || hasMoreContent);
+
+            if (hasMoreContent) newReleasesCount += 1;
+
+            await updateWaitingTmdbInfo(item.id, {
+              seasonsMap: details.seasonsMap,
+              seriesStatus: details.seriesStatus,
+              collectionId: null,
+              collectionName: null,
+              sequelInfo: null,
+              hasNewRelease: flagged,
+            });
+          } else {
+            const details = await fetchTmdbMovieDetails(item.tmdbId);
+            const sequelChanged =
+              Boolean(details.sequelInfo && details.sequelInfo !== item.sequelInfo) ||
+              details.hasReleasedSequel;
+            const flagged = Boolean(item.hasNewRelease || sequelChanged);
+
+            if (sequelChanged) newReleasesCount += 1;
+
+            await updateWaitingTmdbInfo(item.id, {
+              seasonsMap: [],
+              seriesStatus: details.seriesStatus,
+              collectionId: details.collectionId,
+              collectionName: details.collectionName,
+              sequelInfo: details.sequelInfo,
+              hasNewRelease: flagged,
+            });
+          }
+        } catch {
+          // Continue refreshing remaining items if one fails
+        }
+      }
+
+      showToast({
+        message:
+          newReleasesCount > 0
+            ? `Refreshed ${waitingItems.length} titles · ${newReleasesCount} new release${
+                newReleasesCount > 1 ? 's' : ''
+              } detected!`
+            : `Checked ${waitingItems.length} titles · Everything is up to date.`,
+      });
+    } finally {
+      setRefreshingWaiting(false);
+    }
+  };
+
+  // Gate 1: Checking PIN state
+  if (!pinChecked) {
+    return (
+      <div className="min-h-screen bg-[#09090b] flex items-center justify-center">
+        <Loader2 className="w-6 h-6 text-amber-400 animate-spin" />
+      </div>
+    );
+  }
+
+  // Gate 2: PIN Lock Screen
+  if (!pinUnlocked) {
+    return <PinLockScreen onUnlock={() => setPinUnlocked(true)} />;
+  }
+
+  // Gate 3: Firebase Auth readiness
+  if (!authReady) {
+    return (
+      <div className="min-h-screen bg-[#09090b] flex items-center justify-center">
+        <Loader2 className="w-6 h-6 text-amber-400 animate-spin" />
+      </div>
+    );
+  }
+
+  // Allow offline browsing of cached Watched / library if signed-in user isn't online
+  const canBrowseOfflineCache = !user && !isOnline && items.length > 0;
+  if (!user && !canBrowseOfflineCache) {
+    return <GoogleAuthGate onLockApp={handleLockApp} />;
+  }
+
+  const currentList =
+    activeTab === 'watching'
+      ? watchingItems
+      : activeTab === 'waiting'
+      ? waitingItems
+      : activeTab === 'up_next'
+      ? upNextItems
+      : watchedItems;
+
+  return (
+    <div className="min-h-screen bg-[#09090b] text-zinc-100 pb-24 md:pb-10">
+      <SearchHeader
+        items={items}
+        onSelectSearchResult={handleSelectSearchResult}
+        onOpenSettings={() => setSettingsOpen(true)}
+      />
+
+      {fetchingDetails && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center">
+          <div className="rounded-2xl bg-[#111114] border border-zinc-800 px-5 py-4 flex items-center gap-3 text-sm text-zinc-200">
+            <Loader2 className="w-4 h-4 text-amber-400 animate-spin" />
+            <span>Fetching TMDB details...</span>
+          </div>
+        </div>
+      )}
+
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-5 md:pt-7 md:grid md:grid-cols-[220px_1fr] md:gap-8">
+        {/* Desktop Sidebar Navigation */}
+        <aside className="hidden md:flex flex-col gap-6 sticky top-20 self-start">
+          <nav className="space-y-1" aria-label="WatchVault buckets">
+            {TABS.map((tab) => {
+              const Icon = tab.icon;
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`w-full min-h-[44px] px-3.5 rounded-xl flex items-center justify-between text-sm font-medium transition-colors ${
+                    active
+                      ? 'bg-[#18181b] text-zinc-50 border border-zinc-700/80'
+                      : 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900/60 border border-transparent'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 whitespace-nowrap">
+                    <Icon
+                      className={`w-4 h-4 ${active ? 'text-amber-400' : 'text-zinc-500'}`}
+                    />
+                    {tab.label}
+                  </span>
+                  <span
+                    className={`font-mono text-xs ${
+                      active ? 'text-amber-400' : 'text-zinc-500'
+                    }`}
+                  >
+                    {counts[tab.id]}
+                  </span>
+                </button>
+              );
+            })}
+          </nav>
+
+          <div className="pt-4 border-t border-zinc-800/80 space-y-3">
+            <PWAInstallButton variant="full" />
+          </div>
+        </aside>
+
+        {/* Main Content Area */}
+        <main className="min-w-0 space-y-5">
+          {/* Tab Header & Contextual Toolbar */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h1 className="font-display font-bold text-xl sm:text-2xl tracking-tight text-zinc-50">
+                {TABS.find((t) => t.id === activeTab)?.label}
+              </h1>
+              <p className="text-xs text-zinc-400 mt-0.5">
+                {activeTab === 'watching' &&
+                  'Active shows, animations, and half-watched movies.'}
+                {activeTab === 'waiting' &&
+                  'Caught-up returning series and franchise movies awaiting sequels.'}
+                {activeTab === 'up_next' &&
+                  'Queued watchlist organized by category and source.'}
+                {activeTab === 'watched' &&
+                  'Chronological completion log across all devices.'}
+              </p>
+            </div>
+
+            {activeTab === 'waiting' && (
+              <button
+                type="button"
+                disabled={refreshingWaiting || waitingItems.length === 0}
+                onClick={handleRefreshWaitingUpdates}
+                className="min-h-[42px] px-4 rounded-xl bg-amber-500/15 border border-amber-500/40 text-xs font-semibold text-amber-300 hover:bg-amber-500/25 disabled:opacity-50 flex items-center gap-2 transition-colors whitespace-nowrap"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${refreshingWaiting ? 'animate-spin' : ''}`}
+                />
+                {refreshingWaiting ? 'Checking TMDB...' : 'Refresh Updates'}
+              </button>
+            )}
+          </div>
+
+          {/* All-Tabs Custom Tag Filter Bar */}
+          {allCustomTags.length > 0 && (
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1" aria-label="Filter by custom tag">
+              <span className="text-zinc-500 pr-1 shrink-0 flex items-center">
+                <Tag className="w-3.5 h-3.5" />
+              </span>
+              <button
+                type="button"
+                onClick={() => setSelectedFilterTags([])}
+                className={`min-h-[34px] px-3 rounded-lg text-xs border transition-colors whitespace-nowrap shrink-0 ${
+                  selectedFilterTags.length === 0
+                    ? 'bg-zinc-200 text-zinc-950 border-zinc-200 font-semibold'
+                    : 'bg-[#111114] border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                All Tags
+              </button>
+              {allCustomTags.map((tag) => {
+                const active = selectedFilterTags.some(
+                  (t) => t.toLowerCase() === tag.toLowerCase()
+                );
+                return (
+                  <button
+                    key={tag}
+                    type="button"
+                    onClick={() => toggleFilterTag(tag)}
+                    className={`min-h-[34px] px-3 rounded-lg text-xs border transition-colors whitespace-nowrap shrink-0 ${
+                      active
+                        ? 'bg-amber-500 text-zinc-950 border-amber-400 font-semibold'
+                        : 'bg-[#111114] border-zinc-800 text-zinc-300 hover:border-zinc-700'
+                    }`}
+                  >
+                    {tag}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Up Next Category & Source Tag Filters */}
+          {activeTab === 'up_next' && (
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(['All', 'Movie', 'TV Show', 'Animation'] as const).map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setUpNextCategory(cat)}
+                    className={`min-h-[36px] px-3 rounded-xl text-xs font-medium border transition-colors whitespace-nowrap ${
+                      upNextCategory === cat
+                        ? 'bg-amber-500 text-zinc-950 border-amber-400 font-semibold'
+                        : 'bg-[#111114] border-zinc-800 text-zinc-300 hover:border-zinc-700'
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setUpNextSourceTag('All')}
+                  className={`min-h-[32px] px-2.5 rounded-lg text-xs border transition-colors whitespace-nowrap ${
+                    upNextSourceTag === 'All'
+                      ? 'bg-zinc-200 text-zinc-950 border-zinc-200 font-medium'
+                      : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  All Sources
+                </button>
+                {sourceTags.map((tag) => (
+                  <button
+                    key={tag}
+                    type="button"
+                    onClick={() => setUpNextSourceTag(tag)}
+                    className={`min-h-[32px] px-2.5 rounded-lg text-xs border transition-colors whitespace-nowrap ${
+                      upNextSourceTag === tag
+                        ? 'bg-zinc-200 text-zinc-950 border-zinc-200 font-medium'
+                        : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    {tag}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Watched Instant Local Search */}
+          {activeTab === 'watched' && (
+            <div className="relative max-w-md">
+              <Search className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={watchedQuery}
+                onChange={(e) => setWatchedQuery(e.target.value)}
+                placeholder="Verify watched title or note (works offline)..."
+                className="w-full h-10 pl-10 pr-4 rounded-xl bg-[#111114] border border-zinc-800 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-emerald-500/70"
+              />
+            </div>
+          )}
+
+          {firestoreError && (
+            <div className="rounded-2xl bg-rose-500/10 border border-rose-500/30 p-4 text-xs text-rose-300">
+              Sync error: {firestoreError}
+            </div>
+          )}
+
+          {loadingLibrary && items.length === 0 ? (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {[1, 2, 3].map((n) => (
+                <div
+                  key={n}
+                  className="h-44 rounded-2xl bg-[#111114] border border-zinc-800 animate-pulse"
+                />
+              ))}
+            </div>
+          ) : currentList.length === 0 ? (
+            <div className="rounded-2xl bg-[#111114] border border-zinc-800/80 p-10 text-center space-y-2.5">
+              <div className="mx-auto w-11 h-11 rounded-2xl bg-zinc-900 border border-zinc-800 flex items-center justify-center">
+                {activeTab === 'waiting' ? (
+                  <Sparkles className="w-5 h-5 text-zinc-500" />
+                ) : (
+                  <Film className="w-5 h-5 text-zinc-500" />
+                )}
+              </div>
+              <h2 className="font-display font-semibold text-base text-zinc-200">
+                {activeTab === 'watching' && 'Nothing active right now'}
+                {activeTab === 'waiting' && 'No shows or sequels waiting'}
+                {activeTab === 'up_next' && 'Your Up Next queue is clear'}
+                {activeTab === 'watched' &&
+                  (watchedQuery ? 'No matching watched titles' : 'No watched history yet')}
+              </h2>
+              <p className="text-xs text-zinc-400 max-w-sm mx-auto leading-relaxed">
+                {selectedFilterTags.length > 0
+                  ? `No titles in this tab match ${selectedFilterTags.join(' + ')}.`
+                  : activeTab === 'watched' && watchedQuery
+                  ? `No watched items matched "${watchedQuery}".`
+                  : 'Use the TMDB search bar above to add a Movie, TV Show, or Animation to WatchVault.'}
+              </p>
+              {selectedFilterTags.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedFilterTags([])}
+                  className="mt-2 min-h-[36px] px-3.5 rounded-xl border border-zinc-700 bg-zinc-900 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
+                >
+                  Clear Tag Filter
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {currentList.map((item) => (
+                <MediaCard
+                  key={item.id}
+                  item={item}
+                  availableCustomTags={allCustomTags}
+                  onIncrementEpisode={handleIncrementEpisode}
+                  onUpdateMovieProgress={handleUpdateMovieProgress}
+                  onMoveBucket={handleMoveBucket}
+                  onSaveNote={handleSaveNote}
+                  onUpdateCustomTags={handleUpdateCardCustomTags}
+                  onEdit={handleOpenEditModal}
+                />
+              ))}
+            </div>
+          )}
+        </main>
+      </div>
+
+      {/* Mobile Bottom Tab Bar */}
+      <nav
+        aria-label="Mobile navigation"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-[#09090b]/95 backdrop-blur-md border-t border-zinc-800/90 pb-safe"
+      >
+        <div className="grid grid-cols-4 h-[60px] items-center">
+          {TABS.map((tab) => {
+            const Icon = tab.icon;
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`min-h-[48px] flex flex-col items-center justify-center gap-1 transition-colors ${
+                  active ? 'text-amber-400' : 'text-zinc-500 hover:text-zinc-300'
+                }`}
+              >
+                <Icon className="w-5 h-5" />
+                <span className="text-[10px] font-medium tracking-tight whitespace-nowrap">
+                  {tab.label} ({counts[tab.id]})
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      {/* Action / Status Toast */}
+      {toast && (
+        <div className="fixed bottom-20 md:bottom-6 right-4 left-4 sm:left-auto sm:max-w-md z-50 rounded-2xl bg-[#18181b] border border-zinc-700 shadow-2xl p-3.5 flex items-center justify-between gap-3">
+          <p className="text-xs font-medium text-zinc-100 leading-snug">{toast.message}</p>
+          <div className="flex items-center gap-2 shrink-0">
+            {toast.actionLabel && toast.onAction && (
+              <button
+                type="button"
+                onClick={toast.onAction}
+                className="min-h-[36px] px-3 rounded-xl bg-amber-500 text-xs font-semibold text-zinc-950 hover:bg-amber-400 whitespace-nowrap"
+              >
+                {toast.actionLabel}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setToast(null)}
+              aria-label="Dismiss notification"
+              className="min-h-[36px] min-w-[36px] flex items-center justify-center text-zinc-400 hover:text-zinc-100"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      <OfflineIndicator />
+
+      {formDraft && (
+        <MediaFormModal
+          draft={formDraft}
+          sourceTags={sourceTags}
+          availableCustomTags={allCustomTags}
+          onClose={() => setFormDraft(null)}
+          onSubmit={handleSubmitForm}
+          onDelete={handleDeleteItem}
+        />
+      )}
+
+      <SettingsDrawer
+        open={settingsOpen}
+        userEmail={user?.email ?? null}
+        items={items}
+        sourceTags={sourceTags}
+        customTags={customTagPresets}
+        onClose={() => setSettingsOpen(false)}
+        onUpdateSourceTags={handleUpdateSourceTags}
+        onUpdateCustomTags={handleUpdateCustomTagPresets}
+        onImportBackup={async (rawItems) => {
+          if (!user) return { imported: 0, skipped: rawItems.length };
+          return importBackupMediaItems(user.uid, rawItems, items);
+        }}
+        onLockApp={handleLockApp}
+        onSignOut={handleSignOut}
+      />
+    </div>
+  );
+}

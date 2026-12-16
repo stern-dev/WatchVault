@@ -1,0 +1,6 @@
+{
+  "name": "WatchVault",
+  "description": "Personal dark-mode media tracking PWA for Movies, TV Shows, and Animations with TMDB lookup and Cloud Firestore sync.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
