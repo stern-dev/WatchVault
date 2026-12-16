@@ -117,6 +117,21 @@
         "customTags": {
           "type": "array",
           "description": "Optional list of up to 15 custom user tags (1-30 chars each)"
+        },
+        "nextReleaseDate": {
+          "type": "string",
+          "description": "Optional ISO date string (YYYY-MM-DD) for the next upcoming episode or sequel, or null",
+          "maxLength": 20
+        },
+        "nextReleaseLabel": {
+          "type": "string",
+          "description": "Optional label describing the upcoming episode or sequel (e.g. S03 E01 or sequel title), or null",
+          "maxLength": 200
+        },
+        "lastCheckedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Optional Firestore timestamp of the last TMDB release-date check, or null"
         }
       },
       "required": [

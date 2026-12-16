@@ -73,7 +73,7 @@ service cloud.firestore {
           'currentEpisode', 'seasonsMap', 'seriesStatus', 'collectionId',
           'collectionName', 'sequelInfo', 'memoryNote', 'sourceTag',
           'watchedOrder', 'completedAt', 'updatedAt', 'hasNewRelease',
-          'customTags'
+          'customTags', 'nextReleaseDate', 'nextReleaseLabel', 'lastCheckedAt'
         ])
         && isValidId(data.id)
         && isValidId(data.ownerId)
@@ -110,7 +110,10 @@ service cloud.firestore {
         && (data.completedAt == null || data.completedAt is timestamp)
         && data.updatedAt is timestamp
         && (!('hasNewRelease' in data) || data.hasNewRelease is bool)
-        && (!('customTags' in data) || isValidCustomTags(data.customTags));
+        && (!('customTags' in data) || isValidCustomTags(data.customTags))
+        && (!('nextReleaseDate' in data) || data.nextReleaseDate == null || (data.nextReleaseDate is string && data.nextReleaseDate.size() <= 20))
+        && (!('nextReleaseLabel' in data) || data.nextReleaseLabel == null || (data.nextReleaseLabel is string && data.nextReleaseLabel.size() <= 200))
+        && (!('lastCheckedAt' in data) || data.lastCheckedAt == null || data.lastCheckedAt is timestamp);
     }
 
     match /media_items/{itemId} {
@@ -128,7 +131,8 @@ service cloud.firestore {
         && isValidId(itemId)
         && isValidMediaItem(incoming())
         && incoming().id == itemId
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && (!('lastCheckedAt' in incoming()) || incoming().lastCheckedAt == null || incoming().lastCheckedAt == request.time);
 
       // Action-based update with strict immutability and validation blueprint
       allow update: if isVerifiedUser()
@@ -150,14 +154,22 @@ service cloud.firestore {
           // Action: Bucket transition (Watching / Waiting / Up Next / Watched)
           || incoming().diff(existing()).affectedKeys().hasOnly(['bucket', 'currentSeason', 'currentEpisode', 'watchedOrder', 'completedAt', 'hasNewRelease', 'updatedAt'])
           // Action: Waiting TMDB refresh updates
-          || incoming().diff(existing()).affectedKeys().hasOnly(['seasonsMap', 'seriesStatus', 'collectionId', 'collectionName', 'sequelInfo', 'hasNewRelease', 'updatedAt'])
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'seasonsMap', 'seriesStatus', 'collectionId', 'collectionName',
+              'sequelInfo', 'hasNewRelease', 'nextReleaseDate', 'nextReleaseLabel',
+              'lastCheckedAt', 'updatedAt'
+            ])
+            && (!('lastCheckedAt' in incoming().diff(existing()).affectedKeys()) || incoming().lastCheckedAt == request.time)
+          )
           // Action: Edit modal or JSON backup merge
           || incoming().diff(existing()).affectedKeys().hasOnly([
             'category', 'title', 'posterPath', 'releaseYear', 'bucket',
             'currentSeason', 'currentEpisode', 'seasonsMap', 'seriesStatus',
             'collectionId', 'collectionName', 'sequelInfo', 'memoryNote',
             'sourceTag', 'watchedOrder', 'completedAt', 'hasNewRelease',
-            'customTags', 'updatedAt'
+            'customTags', 'nextReleaseDate', 'nextReleaseLabel', 'lastCheckedAt',
+            'updatedAt'
           ])
         );
 

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   ArrowRight,
+  Calendar,
   Check,
   CheckCircle2,
   Pencil,
@@ -60,6 +61,43 @@ function formatCompletedDate(val: string | number | null): string {
   });
 }
 
+function formatUpcomingRelease(
+  dateStr: string | null | undefined,
+  mediaType: 'movie' | 'tv'
+): { formattedDate: string; countdown: string; isTodayOrPast: boolean } | null {
+  if (!dateStr) return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(dateStr.trim());
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  const targetUtc = Date.UTC(year, month, day);
+  if (Number.isNaN(targetUtc)) return null;
+
+  const now = new Date();
+  const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const diffDays = Math.round((targetUtc - todayUtc) / 86_400_000);
+
+  const formattedDate = new Date(year, month, day).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+
+  let countdown = '';
+  if (diffDays === 0) {
+    countdown = mediaType === 'tv' ? 'Airing today' : 'Releases today';
+  } else if (diffDays === 1) {
+    countdown = 'in 1 day';
+  } else if (diffDays > 1) {
+    countdown = `in ${diffDays} days`;
+  } else {
+    countdown = mediaType === 'tv' ? 'Aired' : 'Released';
+  }
+
+  return { formattedDate, countdown, isTodayOrPast: diffDays <= 0 };
+}
+
 export const MediaCard: React.FC<MediaCardProps> = ({
   item,
   availableCustomTags,
@@ -95,6 +133,10 @@ export const MediaCard: React.FC<MediaCardProps> = ({
 
   const { watchedEps, totalEps } = computeSeriesTotals(item);
   const tvProgressPct = Math.min(100, Math.round((watchedEps / totalEps) * 100));
+  const upcomingRelease =
+    item.bucket === 'waiting'
+      ? formatUpcomingRelease(item.nextReleaseDate, item.mediaType)
+      : null;
 
   const commitNote = async () => {
     const trimmed = noteDraft.trim();
@@ -338,6 +380,40 @@ export const MediaCard: React.FC<MediaCardProps> = ({
                     }`
                   : item.sequelInfo || item.collectionName || 'Monitoring for sequel'}
               </p>
+              {(upcomingRelease || item.nextReleaseLabel) && (
+                <div className="flex items-start gap-1.5 text-xs leading-relaxed text-zinc-200">
+                  <Calendar className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+                  <p className="min-w-0 break-words">
+                    <span className="text-zinc-400">
+                      {item.mediaType === 'tv' ? 'Next: ' : 'Sequel: '}
+                    </span>
+                    {item.nextReleaseLabel && (
+                      <span className="font-medium text-zinc-100">{item.nextReleaseLabel}</span>
+                    )}
+                    {upcomingRelease ? (
+                      <>
+                        {item.nextReleaseLabel && <span aria-hidden="true"> · </span>}
+                        <span className="font-mono tabular-nums text-zinc-300">
+                          {upcomingRelease.formattedDate}
+                        </span>
+                        <span aria-hidden="true"> · </span>
+                        <span
+                          className={`font-mono tabular-nums font-medium ${
+                            upcomingRelease.isTodayOrPast ? 'text-emerald-400' : 'text-amber-300'
+                          }`}
+                        >
+                          {upcomingRelease.countdown}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        {item.nextReleaseLabel && <span aria-hidden="true"> · </span>}
+                        <span className="text-zinc-400">Date TBA</span>
+                      </>
+                    )}
+                  </p>
+                </div>
+              )}
               <div className="flex items-center gap-2">
                 <button
                   type="button"

@@ -146,6 +146,15 @@ export function subscribeToMediaItems(
           updatedAt: toTimestampMs(d.updatedAt) || Date.now(),
           hasNewRelease: Boolean(d.hasNewRelease),
           customTags: sanitizeCustomTags(d.customTags),
+          nextReleaseDate:
+            typeof d.nextReleaseDate === 'string' && d.nextReleaseDate.trim()
+              ? d.nextReleaseDate.trim()
+              : null,
+          nextReleaseLabel:
+            typeof d.nextReleaseLabel === 'string' && d.nextReleaseLabel.trim()
+              ? d.nextReleaseLabel.trim()
+              : null,
+          lastCheckedAt: d.lastCheckedAt ? toTimestampMs(d.lastCheckedAt) : null,
         };
       });
 
@@ -183,6 +192,8 @@ export interface CreateMediaPayload {
   sourceTag: string;
   watchedOrder: number | null;
   customTags?: string[];
+  nextReleaseDate?: string | null;
+  nextReleaseLabel?: string | null;
 }
 
 export async function createMediaItem(uid: string, payload: CreateMediaPayload): Promise<string> {
@@ -214,6 +225,9 @@ export async function createMediaItem(uid: string, payload: CreateMediaPayload):
     updatedAt: serverTimestamp(),
     hasNewRelease: false,
     customTags: sanitizeCustomTags(payload.customTags),
+    nextReleaseDate: payload.nextReleaseDate ? clampStr(payload.nextReleaseDate, 20) : null,
+    nextReleaseLabel: payload.nextReleaseLabel ? clampStr(payload.nextReleaseLabel, 200) : null,
+    lastCheckedAt: serverTimestamp(),
   };
 
   try {
@@ -301,6 +315,8 @@ export async function updateWaitingTmdbInfo(
     collectionName: string | null;
     sequelInfo: string | null;
     hasNewRelease: boolean;
+    nextReleaseDate: string | null;
+    nextReleaseLabel: string | null;
   }
 ): Promise<void> {
   const docRef = doc(db, MEDIA_COLLECTION, itemId);
@@ -312,6 +328,9 @@ export async function updateWaitingTmdbInfo(
       collectionName: updates.collectionName ? clampStr(updates.collectionName, 200) : null,
       sequelInfo: updates.sequelInfo ? clampStr(updates.sequelInfo, 400) : null,
       hasNewRelease: Boolean(updates.hasNewRelease),
+      nextReleaseDate: updates.nextReleaseDate ? clampStr(updates.nextReleaseDate, 20) : null,
+      nextReleaseLabel: updates.nextReleaseLabel ? clampStr(updates.nextReleaseLabel, 200) : null,
+      lastCheckedAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -359,6 +378,8 @@ export async function updateMediaItemDetails(
         : null,
       hasNewRelease: Boolean(item.hasNewRelease),
       customTags: sanitizeCustomTags(updates.customTags),
+      nextReleaseDate: item.nextReleaseDate ? clampStr(item.nextReleaseDate, 20) : null,
+      nextReleaseLabel: item.nextReleaseLabel ? clampStr(item.nextReleaseLabel, 200) : null,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -468,6 +489,9 @@ export async function importBackupMediaItems(
       updatedAt: serverTimestamp(),
       hasNewRelease: Boolean(r.hasNewRelease),
       customTags: sanitizeCustomTags(r.customTags),
+      nextReleaseDate: r.nextReleaseDate ? clampStr(r.nextReleaseDate, 20) : null,
+      nextReleaseLabel: r.nextReleaseLabel ? clampStr(r.nextReleaseLabel, 200) : null,
+      lastCheckedAt: null,
     };
 
     validOps.push({ ref: doc(db, MEDIA_COLLECTION, id), data });

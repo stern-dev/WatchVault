@@ -28,6 +28,8 @@ export interface MediaFormDraft {
   memoryNote: string;
   sourceTag: string;
   customTags: string[];
+  nextReleaseDate?: string | null;
+  nextReleaseLabel?: string | null;
 }
 
 interface MediaFormModalProps {

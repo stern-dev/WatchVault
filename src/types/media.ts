@@ -33,6 +33,9 @@ export interface MediaItem {
   updatedAt: string | number;
   hasNewRelease?: boolean;
   customTags?: string[];
+  nextReleaseDate?: string | null;
+  nextReleaseLabel?: string | null;
+  lastCheckedAt?: number | null;
 }
 
 export interface TMDBSearchResult {

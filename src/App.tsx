@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signOut, User } from 'firebase/auth';
 import {
   CheckCircle2,
@@ -43,11 +43,58 @@ import {
   MediaBucket,
   MediaCategory,
   MediaItem,
+  TMDBMovieDetails,
   TMDBSearchResult,
+  TMDBTVDetails,
 } from './types/media';
 
 const SOURCE_TAGS_KEY = 'watchvault_source_tags';
 const CUSTOM_TAGS_KEY = 'watchvault_custom_tags';
+const WAITING_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
+function extractTvUpcomingRelease(details: TMDBTVDetails): {
+  nextReleaseDate: string | null;
+  nextReleaseLabel: string | null;
+} {
+  const nextEp = details.nextEpisodeToAir;
+  if (!nextEp?.air_date) {
+    return { nextReleaseDate: null, nextReleaseLabel: null };
+  }
+  const sNum = nextEp.season_number;
+  const eNum = nextEp.episode_number;
+  const epCode =
+    typeof sNum === 'number' && typeof eNum === 'number'
+      ? `S${String(sNum).padStart(2, '0')} E${String(eNum).padStart(2, '0')}`
+      : '';
+  const epName = nextEp.name ? String(nextEp.name).trim() : '';
+  const label = [epCode, epName].filter(Boolean).join(' · ') || 'Next Episode';
+  return {
+    nextReleaseDate: String(nextEp.air_date).slice(0, 10),
+    nextReleaseLabel: label.slice(0, 200),
+  };
+}
+
+function extractMovieUpcomingRelease(
+  tmdbId: number,
+  details: TMDBMovieDetails
+): {
+  nextReleaseDate: string | null;
+  nextReleaseLabel: string | null;
+} {
+  const parts = details.collectionParts || [];
+  const currentIdx = parts.findIndex((p) => p.tmdbId === tmdbId);
+  if (currentIdx === -1) {
+    return { nextReleaseDate: null, nextReleaseLabel: null };
+  }
+  const nextPart = parts[currentIdx + 1];
+  if (!nextPart) {
+    return { nextReleaseDate: null, nextReleaseLabel: null };
+  }
+  return {
+    nextReleaseDate: nextPart.releaseDate ? nextPart.releaseDate.slice(0, 10) : null,
+    nextReleaseLabel: nextPart.title ? nextPart.title.slice(0, 200) : null,
+  };
+}
 
 interface PromptToast {
   id: string;
@@ -89,7 +136,10 @@ export default function App() {
   // Modals, drawers, and feedback
   const [formDraft, setFormDraft] = useState<MediaFormDraft | null>(null);
   const [fetchingDetails, setFetchingDetails] = useState(false);
-  const [refreshingWaiting, setRefreshingWaiting] = useState(false);
+  const [waitingCheckMode, setWaitingCheckMode] = useState<'idle' | 'manual' | 'auto'>('idle');
+  const refreshingWaiting = waitingCheckMode !== 'idle';
+  const refreshInFlightRef = useRef(false);
+  const checkedWaitingIdsRef = useRef<Set<string>>(new Set());
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [toast, setToast] = useState<PromptToast | null>(null);
 
@@ -308,18 +358,30 @@ export default function App() {
     [items, matchesSelectedTags]
   );
 
+  const allWaitingItems = useMemo(
+    () => items.filter((i) => i.bucket === 'waiting'),
+    [items]
+  );
+
   const waitingItems = useMemo(
     () =>
-      items
-        .filter((i) => i.bucket === 'waiting')
+      allWaitingItems
         .filter(matchesSelectedTags)
         .sort((a, b) => {
           if (Boolean(a.hasNewRelease) !== Boolean(b.hasNewRelease)) {
             return a.hasNewRelease ? -1 : 1;
           }
+          const aDate = a.nextReleaseDate || '';
+          const bDate = b.nextReleaseDate || '';
+          if (aDate && bDate && aDate !== bDate) {
+            return aDate.localeCompare(bDate);
+          }
+          if (Boolean(aDate) !== Boolean(bDate)) {
+            return aDate ? -1 : 1;
+          }
           return Number(b.updatedAt || 0) - Number(a.updatedAt || 0);
         }),
-    [items, matchesSelectedTags]
+    [allWaitingItems, matchesSelectedTags]
   );
 
   const upNextItems = useMemo(
@@ -389,6 +451,7 @@ export default function App() {
     try {
       if (result.mediaType === 'tv') {
         const details = await fetchTmdbTvDetails(result.tmdbId);
+        const upcoming = extractTvUpcomingRelease(details);
         setFormDraft({
           mode: 'create',
           tmdbId: details.tmdbId,
@@ -408,9 +471,12 @@ export default function App() {
           memoryNote: '',
           sourceTag: '',
           customTags: [],
+          nextReleaseDate: upcoming.nextReleaseDate,
+          nextReleaseLabel: upcoming.nextReleaseLabel,
         });
       } else {
         const details = await fetchTmdbMovieDetails(result.tmdbId);
+        const upcoming = extractMovieUpcomingRelease(details.tmdbId, details);
         setFormDraft({
           mode: 'create',
           tmdbId: details.tmdbId,
@@ -430,6 +496,8 @@ export default function App() {
           memoryNote: '',
           sourceTag: '',
           customTags: [],
+          nextReleaseDate: upcoming.nextReleaseDate,
+          nextReleaseLabel: upcoming.nextReleaseLabel,
         });
       }
     } catch (err: any) {
@@ -508,6 +576,8 @@ export default function App() {
         sourceTag: values.sourceTag,
         watchedOrder: values.bucket === 'watched' ? maxWatchedOrder + 1 : null,
         customTags: values.customTags,
+        nextReleaseDate: formDraft.nextReleaseDate ?? null,
+        nextReleaseLabel: formDraft.nextReleaseLabel ?? null,
       });
       setActiveTab(values.bucket);
     } else if (formDraft.existingItem) {
@@ -657,87 +727,137 @@ export default function App() {
     await updateItemCustomTags(item.id, tags);
   };
 
-  // Manual Refresh Updates in Waiting Tab
-  const handleRefreshWaitingUpdates = async () => {
-    if (refreshingWaiting || waitingItems.length === 0) return;
-    if (!isOnline) {
-      showToast({ message: 'Connect to the internet to check TMDB for updates.' });
-      return;
-    }
-
-    setRefreshingWaiting(true);
-    let newReleasesCount = 0;
-
-    try {
-      for (const item of waitingItems) {
-        try {
-          if (item.mediaType === 'tv') {
-            const details = await fetchTmdbTvDetails(item.tmdbId);
-            const oldMaxSeason = Math.max(
-              0,
-              ...(item.seasonsMap || []).map((s) => s.seasonNumber)
-            );
-            const newMaxSeason = Math.max(
-              0,
-              ...(details.seasonsMap || []).map((s) => s.seasonNumber)
-            );
-            const oldTotalEps = (item.seasonsMap || []).reduce(
-              (acc, s) => acc + s.episodeCount,
-              0
-            );
-            const newTotalEps = (details.seasonsMap || []).reduce(
-              (acc, s) => acc + s.episodeCount,
-              0
-            );
-            const hasMoreContent =
-              newMaxSeason > oldMaxSeason || newTotalEps > oldTotalEps;
-            const flagged = Boolean(item.hasNewRelease || hasMoreContent);
-
-            if (hasMoreContent) newReleasesCount += 1;
-
-            await updateWaitingTmdbInfo(item.id, {
-              seasonsMap: details.seasonsMap,
-              seriesStatus: details.seriesStatus,
-              collectionId: null,
-              collectionName: null,
-              sequelInfo: null,
-              hasNewRelease: flagged,
-            });
-          } else {
-            const details = await fetchTmdbMovieDetails(item.tmdbId);
-            const sequelChanged =
-              Boolean(details.sequelInfo && details.sequelInfo !== item.sequelInfo) ||
-              details.hasReleasedSequel;
-            const flagged = Boolean(item.hasNewRelease || sequelChanged);
-
-            if (sequelChanged) newReleasesCount += 1;
-
-            await updateWaitingTmdbInfo(item.id, {
-              seasonsMap: [],
-              seriesStatus: details.seriesStatus,
-              collectionId: details.collectionId,
-              collectionName: details.collectionName,
-              sequelInfo: details.sequelInfo,
-              hasNewRelease: flagged,
-            });
-          }
-        } catch {
-          // Continue refreshing remaining items if one fails
+  // Shared TMDB refresh for Waiting items (manual or silent 24h background)
+  const refreshWaitingItems = useCallback(
+    async (targetItems: MediaItem[], options: { silent: boolean }) => {
+      if (refreshInFlightRef.current || targetItems.length === 0) return;
+      if (!isOnline) {
+        if (!options.silent) {
+          showToast({ message: 'Connect to the internet to check TMDB for updates.' });
         }
+        return;
       }
 
-      showToast({
-        message:
-          newReleasesCount > 0
-            ? `Refreshed ${waitingItems.length} titles · ${newReleasesCount} new release${
+      refreshInFlightRef.current = true;
+      setWaitingCheckMode(options.silent ? 'auto' : 'manual');
+      let newReleasesCount = 0;
+
+      try {
+        for (const item of targetItems) {
+          checkedWaitingIdsRef.current.add(item.id);
+          try {
+            if (item.mediaType === 'tv') {
+              const details = await fetchTmdbTvDetails(item.tmdbId);
+              const upcoming = extractTvUpcomingRelease(details);
+              const oldMaxSeason = Math.max(
+                0,
+                ...(item.seasonsMap || []).map((s) => s.seasonNumber)
+              );
+              const newMaxSeason = Math.max(
+                0,
+                ...(details.seasonsMap || []).map((s) => s.seasonNumber)
+              );
+              const oldTotalEps = (item.seasonsMap || []).reduce(
+                (acc, s) => acc + s.episodeCount,
+                0
+              );
+              const newTotalEps = (details.seasonsMap || []).reduce(
+                (acc, s) => acc + s.episodeCount,
+                0
+              );
+              const hasMoreContent =
+                newMaxSeason > oldMaxSeason || newTotalEps > oldTotalEps;
+              const flagged = Boolean(item.hasNewRelease || hasMoreContent);
+
+              if (hasMoreContent) newReleasesCount += 1;
+
+              await updateWaitingTmdbInfo(item.id, {
+                seasonsMap: details.seasonsMap,
+                seriesStatus: details.seriesStatus,
+                collectionId: null,
+                collectionName: null,
+                sequelInfo: null,
+                hasNewRelease: flagged,
+                nextReleaseDate: upcoming.nextReleaseDate,
+                nextReleaseLabel: upcoming.nextReleaseLabel,
+              });
+            } else {
+              const details = await fetchTmdbMovieDetails(item.tmdbId);
+              const upcoming = extractMovieUpcomingRelease(item.tmdbId, details);
+              const sequelChanged =
+                Boolean(details.sequelInfo && details.sequelInfo !== item.sequelInfo) ||
+                details.hasReleasedSequel;
+              const flagged = Boolean(item.hasNewRelease || sequelChanged);
+
+              if (sequelChanged) newReleasesCount += 1;
+
+              await updateWaitingTmdbInfo(item.id, {
+                seasonsMap: [],
+                seriesStatus: details.seriesStatus,
+                collectionId: details.collectionId,
+                collectionName: details.collectionName,
+                sequelInfo: details.sequelInfo,
+                hasNewRelease: flagged,
+                nextReleaseDate: upcoming.nextReleaseDate,
+                nextReleaseLabel: upcoming.nextReleaseLabel,
+              });
+            }
+          } catch {
+            // Continue refreshing remaining items if one fails
+          }
+        }
+
+        if (options.silent) {
+          if (newReleasesCount > 0) {
+            showToast({
+              message: `Waiting update: ${newReleasesCount} new release${
                 newReleasesCount > 1 ? 's' : ''
-              } detected!`
-            : `Checked ${waitingItems.length} titles · Everything is up to date.`,
-      });
-    } finally {
-      setRefreshingWaiting(false);
-    }
+              } detected on TMDB!`,
+            });
+          }
+        } else {
+          showToast({
+            message:
+              newReleasesCount > 0
+                ? `Refreshed ${targetItems.length} titles · ${newReleasesCount} new release${
+                    newReleasesCount > 1 ? 's' : ''
+                  } detected!`
+                : `Checked ${targetItems.length} titles · Everything is up to date.`,
+          });
+        }
+      } finally {
+        refreshInFlightRef.current = false;
+        setWaitingCheckMode('idle');
+      }
+    },
+    [isOnline, showToast]
+  );
+
+  // Manual Refresh Updates in Waiting Tab
+  const handleRefreshWaitingUpdates = () => {
+    void refreshWaitingItems(allWaitingItems, { silent: false });
   };
+
+  // Automatic 24-hour background TMDB check for Waiting items when online
+  useEffect(() => {
+    if (!pinUnlocked || !authReady || !user || !isOnline || loadingLibrary) return;
+    if (refreshInFlightRef.current) return;
+
+    const now = Date.now();
+    const staleItems = allWaitingItems.filter(
+      (item) =>
+        !checkedWaitingIdsRef.current.has(item.id) &&
+        (!item.lastCheckedAt || now - item.lastCheckedAt >= WAITING_CHECK_INTERVAL_MS)
+    );
+
+    if (staleItems.length === 0) return;
+
+    for (const item of staleItems) {
+      checkedWaitingIdsRef.current.add(item.id);
+    }
+
+    void refreshWaitingItems(staleItems, { silent: true });
+  }, [pinUnlocked, authReady, user, isOnline, loadingLibrary, allWaitingItems, refreshWaitingItems]);
 
   // Gate 1: Checking PIN state
   if (!pinChecked) {
@@ -806,7 +926,7 @@ export default function App() {
                   key={tab.id}
                   type="button"
                   onClick={() => setActiveTab(tab.id)}
-                  className={`w-full min-h-[44px] px-3.5 rounded-xl flex items-center justify-between text-sm font-medium transition-colors ${
+                  className={`w-full min-h-[44px] px-3.5 rounded-xl flex items-center justify-between text-sm font-medium transition-all duration-150 ${
                     active
                       ? 'bg-[#18181b] text-zinc-50 border border-zinc-700/80'
                       : 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900/60 border border-transparent'
@@ -836,7 +956,8 @@ export default function App() {
         </aside>
 
         {/* Main Content Area */}
-        <main className="min-w-0 space-y-5">
+        <main className="min-w-0">
+          <div key={activeTab} className="space-y-5 animate-bucket-enter">
           {/* Tab Header & Contextual Toolbar */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -856,17 +977,22 @@ export default function App() {
             </div>
 
             {activeTab === 'waiting' && (
-              <button
-                type="button"
-                disabled={refreshingWaiting || waitingItems.length === 0}
-                onClick={handleRefreshWaitingUpdates}
-                className="min-h-[42px] px-4 rounded-xl bg-amber-500/15 border border-amber-500/40 text-xs font-semibold text-amber-300 hover:bg-amber-500/25 disabled:opacity-50 flex items-center gap-2 transition-colors whitespace-nowrap"
-              >
-                <RefreshCw
-                  className={`w-3.5 h-3.5 ${refreshingWaiting ? 'animate-spin' : ''}`}
-                />
-                {refreshingWaiting ? 'Checking TMDB...' : 'Refresh Updates'}
-              </button>
+              <div className="flex items-center gap-3">
+                {waitingCheckMode === 'auto' && (
+                  <span className="text-xs text-zinc-400">Auto-checking dates...</span>
+                )}
+                <button
+                  type="button"
+                  disabled={refreshingWaiting || allWaitingItems.length === 0}
+                  onClick={handleRefreshWaitingUpdates}
+                  className="min-h-[42px] px-4 rounded-xl bg-amber-500/15 border border-amber-500/40 text-xs font-semibold text-amber-300 hover:bg-amber-500/25 disabled:opacity-50 flex items-center gap-2 transition-colors whitespace-nowrap"
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${refreshingWaiting ? 'animate-spin' : ''}`}
+                  />
+                  {refreshingWaiting ? 'Checking TMDB...' : 'Refresh Updates'}
+                </button>
+              </div>
             )}
           </div>
 
@@ -1038,6 +1164,7 @@ export default function App() {
               ))}
             </div>
           )}
+          </div>
         </main>
       </div>
 
