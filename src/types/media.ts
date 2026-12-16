@@ -119,6 +119,8 @@ export interface TMDBRichDetails {
   collectionParts: TMDBCollectionPart[];
 }
 
+export type UpNextSortMode = 'newest' | 'oldest' | 'title_asc' | 'release_year';
+
 export const DEFAULT_SOURCE_TAGS = ['Laptop', 'Phone', 'Flash Drive', 'Web'] as const;
 
 export const DEFAULT_CUSTOM_TAGS = ['4K', 'Weekend', 'Rewatch', 'Binge'] as const;

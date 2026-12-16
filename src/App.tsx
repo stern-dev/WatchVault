@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signOut, User } from 'firebase/auth';
 import {
+  ArrowUpDown,
   BarChart3,
   CheckCircle2,
   Clock,
+  Dices,
   Film,
   ListPlus,
   Loader2,
@@ -23,6 +25,7 @@ import { PWAInstallButton } from './components/PWAInstallButton';
 import { SearchHeader } from './components/SearchHeader';
 import { SettingsDrawer } from './components/SettingsDrawer';
 import { TitleDetailsModal } from './components/TitleDetailsModal';
+import { TonightsPickModal } from './components/TonightsPickModal';
 import { ViewingStatsModal } from './components/ViewingStatsModal';
 import { KenyanBackdrop, MaasaiBeadDivider } from './components/KenyanMotifs';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
@@ -51,11 +54,20 @@ import {
   TMDBMovieDetails,
   TMDBSearchResult,
   TMDBTVDetails,
+  UpNextSortMode,
 } from './types/media';
 
 const SOURCE_TAGS_KEY = 'watchvault_source_tags';
 const CUSTOM_TAGS_KEY = 'watchvault_custom_tags';
+const UP_NEXT_SORT_KEY = 'watchvault_upnext_sort';
 const WAITING_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
+const UP_NEXT_SORTS: Array<{ id: UpNextSortMode; label: string }> = [
+  { id: 'newest', label: 'Recently Added' },
+  { id: 'oldest', label: 'Oldest' },
+  { id: 'title_asc', label: 'Title A–Z' },
+  { id: 'release_year', label: 'Release Year' },
+];
 
 function extractTvUpcomingRelease(details: TMDBTVDetails): {
   nextReleaseDate: string | null;
@@ -136,6 +148,22 @@ export default function App() {
   const [selectedFilterTags, setSelectedFilterTags] = useState<string[]>([]);
   const [upNextCategory, setUpNextCategory] = useState<'All' | MediaCategory>('All');
   const [upNextSourceTag, setUpNextSourceTag] = useState<string>('All');
+  const [upNextSort, setUpNextSort] = useState<UpNextSortMode>(() => {
+    try {
+      const saved = localStorage.getItem(UP_NEXT_SORT_KEY);
+      if (
+        saved === 'newest' ||
+        saved === 'oldest' ||
+        saved === 'title_asc' ||
+        saved === 'release_year'
+      ) {
+        return saved;
+      }
+    } catch {
+      // Fallback to newest
+    }
+    return 'newest';
+  });
   const [watchedQuery, setWatchedQuery] = useState('');
 
   // Modals, drawers, and feedback
@@ -148,6 +176,7 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [statsOpen, setStatsOpen] = useState(false);
   const [detailsItem, setDetailsItem] = useState<MediaItem | null>(null);
+  const [tonightsPick, setTonightsPick] = useState<MediaItem | null>(null);
   const [toast, setToast] = useState<PromptToast | null>(null);
 
   // Source tag presets persisted locally
@@ -391,6 +420,15 @@ export default function App() {
     [allWaitingItems, matchesSelectedTags]
   );
 
+  const handleChangeUpNextSort = (mode: UpNextSortMode) => {
+    setUpNextSort(mode);
+    try {
+      localStorage.setItem(UP_NEXT_SORT_KEY, mode);
+    } catch {
+      // Ignore storage error
+    }
+  };
+
   const upNextItems = useMemo(
     () =>
       items
@@ -398,9 +436,53 @@ export default function App() {
         .filter((i) => upNextCategory === 'All' || i.category === upNextCategory)
         .filter((i) => upNextSourceTag === 'All' || i.sourceTag === upNextSourceTag)
         .filter(matchesSelectedTags)
-        .sort((a, b) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0)),
-    [items, upNextCategory, upNextSourceTag, matchesSelectedTags]
+        .sort((a, b) => {
+          if (upNextSort === 'oldest') {
+            return Number(a.updatedAt || 0) - Number(b.updatedAt || 0);
+          }
+          if (upNextSort === 'title_asc') {
+            return a.title.localeCompare(b.title, undefined, { sensitivity: 'base' });
+          }
+          if (upNextSort === 'release_year') {
+            const ya = /^\d{4}$/.test(a.releaseYear || '') ? Number(a.releaseYear) : 0;
+            const yb = /^\d{4}$/.test(b.releaseYear || '') ? Number(b.releaseYear) : 0;
+            if (yb !== ya) return yb - ya;
+            return Number(b.updatedAt || 0) - Number(a.updatedAt || 0);
+          }
+          return Number(b.updatedAt || 0) - Number(a.updatedAt || 0);
+        }),
+    [items, upNextCategory, upNextSourceTag, matchesSelectedTags, upNextSort]
   );
+
+  const upNextFilterSummary = useMemo(() => {
+    const parts: string[] = [];
+    if (upNextCategory !== 'All') parts.push(upNextCategory);
+    if (upNextSourceTag !== 'All') parts.push(upNextSourceTag);
+    if (selectedFilterTags.length > 0) parts.push(selectedFilterTags.join(' + '));
+    return parts.join(' · ');
+  }, [upNextCategory, upNextSourceTag, selectedFilterTags]);
+
+  const drawTonightsPick = useCallback(
+    (excludeId?: string) => {
+      if (upNextItems.length === 0) return;
+      const pool =
+        excludeId && upNextItems.length > 1
+          ? upNextItems.filter((item) => item.id !== excludeId)
+          : upNextItems;
+      const chosen = pool[Math.floor(Math.random() * pool.length)];
+      if (chosen) setTonightsPick(chosen);
+    },
+    [upNextItems]
+  );
+
+  const handleStartWatchingFromPick = async (item: MediaItem) => {
+    await moveItemToBucket(item, 'watching', maxWatchedOrder + 1, {
+      hasNewRelease: false,
+    });
+    setTonightsPick(null);
+    setActiveTab('watching');
+    showToast({ message: `Started watching "${item.title}".` });
+  };
 
   const watchedItems = useMemo(() => {
     const q = watchedQuery.trim().toLowerCase();
@@ -1096,6 +1178,18 @@ export default function App() {
                   </button>
                 </div>
               )}
+
+              {activeTab === 'up_next' && (
+                <button
+                  type="button"
+                  disabled={upNextItems.length === 0}
+                  onClick={() => drawTonightsPick()}
+                  className="min-h-[42px] px-4 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 text-xs font-semibold text-zinc-950 hover:brightness-105 disabled:opacity-45 flex items-center gap-2 shadow-sm shadow-amber-500/20 transition-all whitespace-nowrap"
+                >
+                  <Dices className="w-3.5 h-3.5" />
+                  Tonight's Pick
+                </button>
+              )}
             </div>
           </div>
 
@@ -1182,6 +1276,30 @@ export default function App() {
                     }`}
                   >
                     {tag}
+                  </button>
+                ))}
+              </div>
+
+              <div
+                className="flex items-center gap-1.5 overflow-x-auto pb-0.5"
+                aria-label="Sort Up Next queue"
+              >
+                <span className="text-zinc-400 pr-1 shrink-0 flex items-center gap-1 text-xs">
+                  <ArrowUpDown className="w-3.5 h-3.5 text-amber-400/85" />
+                  Sort:
+                </span>
+                {UP_NEXT_SORTS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => handleChangeUpNextSort(opt.id)}
+                    className={`min-h-[34px] px-3 rounded-lg text-xs border transition-colors whitespace-nowrap shrink-0 ${
+                      upNextSort === opt.id
+                        ? 'bg-zinc-100 text-zinc-950 border-zinc-100 font-semibold'
+                        : 'glass-subtle text-zinc-300 hover:border-white/20'
+                    }`}
+                  >
+                    {opt.label}
                   </button>
                 ))}
               </div>
@@ -1382,6 +1500,23 @@ export default function App() {
         isOnline={isOnline}
         onClose={() => setDetailsItem(null)}
         onQuickAddSequel={handleQuickAddSequel}
+      />
+
+      <TonightsPickModal
+        pick={
+          tonightsPick
+            ? items.find((i) => i.id === tonightsPick.id && i.bucket === 'up_next') ?? null
+            : null
+        }
+        candidateCount={upNextItems.length}
+        filterSummary={upNextFilterSummary}
+        onClose={() => setTonightsPick(null)}
+        onReroll={() => drawTonightsPick(tonightsPick?.id)}
+        onStartWatching={handleStartWatchingFromPick}
+        onOpenDetails={(selected) => {
+          setTonightsPick(null);
+          setDetailsItem(selected);
+        }}
       />
       </div>
     </div>
