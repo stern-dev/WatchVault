@@ -21,6 +21,7 @@ import { PIN_STORAGE_KEY, PinLockScreen } from './components/PinLockScreen';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { SearchHeader } from './components/SearchHeader';
 import { SettingsDrawer } from './components/SettingsDrawer';
+import { KenyanBackdrop, MaasaiBeadDivider } from './components/KenyanMotifs';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import { auth } from './lib/firebase';
 import {
@@ -862,8 +863,9 @@ export default function App() {
   // Gate 1: Checking PIN state
   if (!pinChecked) {
     return (
-      <div className="min-h-screen bg-[#09090b] flex items-center justify-center">
-        <Loader2 className="w-6 h-6 text-amber-400 animate-spin" />
+      <div className="relative min-h-screen bg-[#070709] flex items-center justify-center">
+        <KenyanBackdrop />
+        <Loader2 className="relative z-10 w-6 h-6 text-amber-400 animate-spin" />
       </div>
     );
   }
@@ -876,8 +878,9 @@ export default function App() {
   // Gate 3: Firebase Auth readiness
   if (!authReady) {
     return (
-      <div className="min-h-screen bg-[#09090b] flex items-center justify-center">
-        <Loader2 className="w-6 h-6 text-amber-400 animate-spin" />
+      <div className="relative min-h-screen bg-[#070709] flex items-center justify-center">
+        <KenyanBackdrop />
+        <Loader2 className="relative z-10 w-6 h-6 text-amber-400 animate-spin" />
       </div>
     );
   }
@@ -898,7 +901,9 @@ export default function App() {
       : watchedItems;
 
   return (
-    <div className="min-h-screen bg-[#09090b] text-zinc-100 pb-24 md:pb-10">
+    <div className="relative min-h-screen bg-[#070709] text-zinc-100 pb-24 md:pb-10">
+      <KenyanBackdrop />
+      <div className="relative z-10">
       <SearchHeader
         items={items}
         onSelectSearchResult={handleSelectSearchResult}
@@ -906,18 +911,18 @@ export default function App() {
       />
 
       {fetchingDetails && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center">
-          <div className="rounded-2xl bg-[#111114] border border-zinc-800 px-5 py-4 flex items-center gap-3 text-sm text-zinc-200">
+        <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-md flex items-center justify-center">
+          <div className="rounded-2xl glass-panel-elevated px-5 py-4 flex items-center gap-3 text-sm text-zinc-200">
             <Loader2 className="w-4 h-4 text-amber-400 animate-spin" />
             <span>Fetching TMDB details...</span>
           </div>
         </div>
       )}
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-5 md:pt-7 md:grid md:grid-cols-[220px_1fr] md:gap-8">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-5 md:pt-7 md:grid md:grid-cols-[224px_1fr] md:gap-8">
         {/* Desktop Sidebar Navigation */}
-        <aside className="hidden md:flex flex-col gap-6 sticky top-20 self-start">
-          <nav className="space-y-1" aria-label="WatchVault buckets">
+        <aside className="hidden md:flex flex-col gap-5 sticky top-20 self-start">
+          <nav className="glass-panel rounded-2xl p-2 space-y-1" aria-label="WatchVault buckets">
             {TABS.map((tab) => {
               const Icon = tab.icon;
               const active = activeTab === tab.id;
@@ -928,19 +933,29 @@ export default function App() {
                   onClick={() => setActiveTab(tab.id)}
                   className={`w-full min-h-[44px] px-3.5 rounded-xl flex items-center justify-between text-sm font-medium transition-all duration-150 ${
                     active
-                      ? 'bg-[#18181b] text-zinc-50 border border-zinc-700/80'
-                      : 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900/60 border border-transparent'
+                      ? 'bg-white/[0.1] text-zinc-50 border border-white/[0.14] shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]'
+                      : 'text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.05] border border-transparent'
                   }`}
                 >
                   <span className="flex items-center gap-2.5 whitespace-nowrap">
                     <Icon
-                      className={`w-4 h-4 ${active ? 'text-amber-400' : 'text-zinc-500'}`}
+                      className={`w-4 h-4 ${
+                        active
+                          ? tab.id === 'watched'
+                            ? 'text-emerald-400'
+                            : 'text-amber-400'
+                          : 'text-zinc-500'
+                      }`}
                     />
                     {tab.label}
                   </span>
                   <span
                     className={`font-mono text-xs ${
-                      active ? 'text-amber-400' : 'text-zinc-500'
+                      active
+                        ? tab.id === 'watched'
+                          ? 'text-emerald-400'
+                          : 'text-amber-400'
+                        : 'text-zinc-500'
                     }`}
                   >
                     {counts[tab.id]}
@@ -950,7 +965,7 @@ export default function App() {
             })}
           </nav>
 
-          <div className="pt-4 border-t border-zinc-800/80 space-y-3">
+          <div className="pt-1 space-y-3">
             <PWAInstallButton variant="full" />
           </div>
         </aside>
@@ -985,7 +1000,7 @@ export default function App() {
                   type="button"
                   disabled={refreshingWaiting || allWaitingItems.length === 0}
                   onClick={handleRefreshWaitingUpdates}
-                  className="min-h-[42px] px-4 rounded-xl bg-amber-500/15 border border-amber-500/40 text-xs font-semibold text-amber-300 hover:bg-amber-500/25 disabled:opacity-50 flex items-center gap-2 transition-colors whitespace-nowrap"
+                  className="min-h-[42px] px-4 rounded-xl glass-input !border-amber-400/40 text-xs font-semibold text-amber-300 hover:bg-amber-500/20 disabled:opacity-50 flex items-center gap-2 transition-colors whitespace-nowrap"
                 >
                   <RefreshCw
                     className={`w-3.5 h-3.5 ${refreshingWaiting ? 'animate-spin' : ''}`}
@@ -999,7 +1014,7 @@ export default function App() {
           {/* All-Tabs Custom Tag Filter Bar */}
           {allCustomTags.length > 0 && (
             <div className="flex items-center gap-1.5 overflow-x-auto pb-1" aria-label="Filter by custom tag">
-              <span className="text-zinc-500 pr-1 shrink-0 flex items-center">
+              <span className="text-amber-400/80 pr-1 shrink-0 flex items-center">
                 <Tag className="w-3.5 h-3.5" />
               </span>
               <button
@@ -1007,8 +1022,8 @@ export default function App() {
                 onClick={() => setSelectedFilterTags([])}
                 className={`min-h-[34px] px-3 rounded-lg text-xs border transition-colors whitespace-nowrap shrink-0 ${
                   selectedFilterTags.length === 0
-                    ? 'bg-zinc-200 text-zinc-950 border-zinc-200 font-semibold'
-                    : 'bg-[#111114] border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                    ? 'bg-zinc-100 text-zinc-950 border-zinc-100 font-semibold'
+                    : 'glass-subtle text-zinc-400 hover:text-zinc-200'
                 }`}
               >
                 All Tags
@@ -1025,7 +1040,7 @@ export default function App() {
                     className={`min-h-[34px] px-3 rounded-lg text-xs border transition-colors whitespace-nowrap shrink-0 ${
                       active
                         ? 'bg-amber-500 text-zinc-950 border-amber-400 font-semibold'
-                        : 'bg-[#111114] border-zinc-800 text-zinc-300 hover:border-zinc-700'
+                        : 'glass-subtle text-zinc-300 hover:border-white/20'
                     }`}
                   >
                     {tag}
@@ -1047,7 +1062,7 @@ export default function App() {
                     className={`min-h-[36px] px-3 rounded-xl text-xs font-medium border transition-colors whitespace-nowrap ${
                       upNextCategory === cat
                         ? 'bg-amber-500 text-zinc-950 border-amber-400 font-semibold'
-                        : 'bg-[#111114] border-zinc-800 text-zinc-300 hover:border-zinc-700'
+                        : 'glass-subtle text-zinc-300 hover:border-white/20'
                     }`}
                   >
                     {cat}
@@ -1061,8 +1076,8 @@ export default function App() {
                   onClick={() => setUpNextSourceTag('All')}
                   className={`min-h-[32px] px-2.5 rounded-lg text-xs border transition-colors whitespace-nowrap ${
                     upNextSourceTag === 'All'
-                      ? 'bg-zinc-200 text-zinc-950 border-zinc-200 font-medium'
-                      : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                      ? 'bg-zinc-100 text-zinc-950 border-zinc-100 font-medium'
+                      : 'glass-subtle text-zinc-400 hover:text-zinc-200'
                   }`}
                 >
                   All Sources
@@ -1074,8 +1089,8 @@ export default function App() {
                     onClick={() => setUpNextSourceTag(tag)}
                     className={`min-h-[32px] px-2.5 rounded-lg text-xs border transition-colors whitespace-nowrap ${
                       upNextSourceTag === tag
-                        ? 'bg-zinc-200 text-zinc-950 border-zinc-200 font-medium'
-                        : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                        ? 'bg-zinc-100 text-zinc-950 border-zinc-100 font-medium'
+                      : 'glass-subtle text-zinc-400 hover:text-zinc-200'
                     }`}
                   >
                     {tag}
@@ -1088,19 +1103,19 @@ export default function App() {
           {/* Watched Instant Local Search */}
           {activeTab === 'watched' && (
             <div className="relative max-w-md">
-              <Search className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="search"
                 value={watchedQuery}
                 onChange={(e) => setWatchedQuery(e.target.value)}
                 placeholder="Verify watched title or note (works offline)..."
-                className="w-full h-10 pl-10 pr-4 rounded-xl bg-[#111114] border border-zinc-800 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-emerald-500/70"
+                className="w-full h-10 pl-10 pr-4 rounded-xl glass-input text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-emerald-400/70"
               />
             </div>
           )}
 
           {firestoreError && (
-            <div className="rounded-2xl bg-rose-500/10 border border-rose-500/30 p-4 text-xs text-rose-300">
+            <div className="rounded-2xl bg-rose-500/15 border border-rose-500/35 p-4 text-xs text-rose-200 backdrop-blur-md">
               Sync error: {firestoreError}
             </div>
           )}
@@ -1110,20 +1125,20 @@ export default function App() {
               {[1, 2, 3].map((n) => (
                 <div
                   key={n}
-                  className="h-44 rounded-2xl bg-[#111114] border border-zinc-800 animate-pulse"
+                  className="h-44 rounded-2xl glass-panel animate-pulse"
                 />
               ))}
             </div>
           ) : currentList.length === 0 ? (
-            <div className="rounded-2xl bg-[#111114] border border-zinc-800/80 p-10 text-center space-y-2.5">
-              <div className="mx-auto w-11 h-11 rounded-2xl bg-zinc-900 border border-zinc-800 flex items-center justify-center">
+            <div className="rounded-2xl glass-panel p-10 text-center space-y-2.5">
+              <div className="mx-auto w-11 h-11 rounded-2xl glass-subtle flex items-center justify-center">
                 {activeTab === 'waiting' ? (
-                  <Sparkles className="w-5 h-5 text-zinc-500" />
+                  <Sparkles className="w-5 h-5 text-amber-400/80" />
                 ) : (
-                  <Film className="w-5 h-5 text-zinc-500" />
+                  <Film className="w-5 h-5 text-amber-400/80" />
                 )}
               </div>
-              <h2 className="font-display font-semibold text-base text-zinc-200">
+              <h2 className="font-display font-semibold text-base text-zinc-100">
                 {activeTab === 'watching' && 'Nothing active right now'}
                 {activeTab === 'waiting' && 'No shows or sequels waiting'}
                 {activeTab === 'up_next' && 'Your Up Next queue is clear'}
@@ -1141,7 +1156,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setSelectedFilterTags([])}
-                  className="mt-2 min-h-[36px] px-3.5 rounded-xl border border-zinc-700 bg-zinc-900 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
+                  className="mt-2 min-h-[36px] px-3.5 rounded-xl glass-input text-xs font-medium text-zinc-200 hover:bg-white/[0.09]"
                 >
                   Clear Tag Filter
                 </button>
@@ -1171,8 +1186,9 @@ export default function App() {
       {/* Mobile Bottom Tab Bar */}
       <nav
         aria-label="Mobile navigation"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-[#09090b]/95 backdrop-blur-md border-t border-zinc-800/90 pb-safe"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-30 glass-bar border-t border-white/[0.09] pb-safe"
       >
+        <MaasaiBeadDivider className="w-full h-[2px] opacity-75" />
         <div className="grid grid-cols-4 h-[60px] items-center">
           {TABS.map((tab) => {
             const Icon = tab.icon;
@@ -1183,7 +1199,11 @@ export default function App() {
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
                 className={`min-h-[48px] flex flex-col items-center justify-center gap-1 transition-colors ${
-                  active ? 'text-amber-400' : 'text-zinc-500 hover:text-zinc-300'
+                  active
+                    ? tab.id === 'watched'
+                      ? 'text-emerald-400'
+                      : 'text-amber-400'
+                    : 'text-zinc-500 hover:text-zinc-300'
                 }`}
               >
                 <Icon className="w-5 h-5" />
@@ -1198,14 +1218,14 @@ export default function App() {
 
       {/* Action / Status Toast */}
       {toast && (
-        <div className="fixed bottom-20 md:bottom-6 right-4 left-4 sm:left-auto sm:max-w-md z-50 rounded-2xl bg-[#18181b] border border-zinc-700 shadow-2xl p-3.5 flex items-center justify-between gap-3">
+        <div className="fixed bottom-20 md:bottom-6 right-4 left-4 sm:left-auto sm:max-w-md z-50 rounded-2xl glass-panel-elevated p-3.5 flex items-center justify-between gap-3">
           <p className="text-xs font-medium text-zinc-100 leading-snug">{toast.message}</p>
           <div className="flex items-center gap-2 shrink-0">
             {toast.actionLabel && toast.onAction && (
               <button
                 type="button"
                 onClick={toast.onAction}
-                className="min-h-[36px] px-3 rounded-xl bg-amber-500 text-xs font-semibold text-zinc-950 hover:bg-amber-400 whitespace-nowrap"
+                className="min-h-[36px] px-3 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 text-xs font-semibold text-zinc-950 hover:brightness-105 whitespace-nowrap"
               >
                 {toast.actionLabel}
               </button>
@@ -1251,6 +1271,7 @@ export default function App() {
         onLockApp={handleLockApp}
         onSignOut={handleSignOut}
       />
+      </div>
     </div>
   );
 }

@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { DEFAULT_CUSTOM_TAGS, DEFAULT_SOURCE_TAGS, MediaItem } from '../types/media';
 import { PWAInstallButton } from './PWAInstallButton';
+import { MaasaiBeadDivider } from './KenyanMotifs';
 
 interface SettingsDrawerProps {
   open: boolean;
@@ -134,27 +135,30 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/75 backdrop-blur-sm">
-      <div className="w-full max-w-md h-full bg-[#111114] border-l border-zinc-800 flex flex-col">
-        <div className="px-5 py-4 border-b border-zinc-800 flex items-center justify-between">
-          <h2 className="font-display font-semibold text-base text-zinc-50">Settings & Backup</h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close settings"
-            className="min-h-[44px] min-w-[44px] -mr-2 flex items-center justify-center rounded-xl text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/70"
-          >
-            <X className="w-5 h-5" />
-          </button>
+    <div className="fixed inset-0 z-50 flex justify-end bg-black/65 backdrop-blur-md">
+      <div className="w-full max-w-md h-full glass-panel-elevated border-l border-white/[0.1] flex flex-col">
+        <div className="border-b border-white/[0.08]">
+          <div className="px-5 py-4 flex items-center justify-between">
+            <h2 className="font-display font-semibold text-base text-zinc-50">Settings & Backup</h2>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close settings"
+              className="min-h-[44px] min-w-[44px] -mr-2 flex items-center justify-center rounded-xl text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.08]"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+          <MaasaiBeadDivider className="w-full h-[2px] opacity-75" />
         </div>
 
         <div className="flex-1 overflow-y-auto p-5 space-y-7">
           {/* Security & PWA */}
           <section className="space-y-3">
             <h3 className="text-xs font-semibold text-zinc-400">App & Security</h3>
-            <div className="rounded-2xl bg-[#0b0b0e] border border-zinc-800 p-4 space-y-3">
+            <div className="rounded-2xl glass-subtle p-4 space-y-3">
               {userEmail && (
-                <div className="flex items-center justify-between gap-2 pb-3 border-b border-zinc-800/80">
+                <div className="flex items-center justify-between gap-2 pb-3 border-b border-white/[0.08]">
                   <div className="min-w-0">
                     <p className="text-xs text-zinc-400">Cloud Sync Account</p>
                     <p className="text-sm font-medium text-zinc-100 truncate">{userEmail}</p>
@@ -162,9 +166,9 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   <button
                     type="button"
                     onClick={onSignOut}
-                    className="min-h-[38px] px-3 rounded-xl border border-zinc-800 text-xs text-zinc-300 hover:text-zinc-50 hover:bg-zinc-800 flex items-center gap-1.5 shrink-0"
+                    className="min-h-[38px] px-3 rounded-xl glass-input text-xs text-zinc-300 hover:text-zinc-50 hover:bg-white/[0.08] flex items-center gap-1.5 shrink-0"
                   >
-                    <LogOut className="w-3.5 h-3.5" />
+                    <LogOut className="w-3.5 h-3.5 text-rose-400" />
                     Sign Out
                   </button>
                 </div>
@@ -176,7 +180,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   onClose();
                   onLockApp();
                 }}
-                className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-zinc-900 border border-zinc-700 text-sm font-medium text-zinc-100 hover:bg-zinc-800 transition-colors"
+                className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl glass-input text-sm font-medium text-zinc-100 hover:bg-white/[0.08] transition-colors"
               >
                 <Lock className="w-4 h-4 text-amber-400" />
                 Lock App
@@ -202,7 +206,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 Reset defaults
               </button>
             </div>
-            <div className="rounded-2xl bg-[#0b0b0e] border border-zinc-800 p-4 space-y-3">
+            <div className="rounded-2xl glass-subtle p-4 space-y-3">
               <p className="text-xs text-zinc-400 leading-relaxed">
                 Manage custom tags for filtering across all tabs and quick card tagging.
               </p>
@@ -210,7 +214,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 {customTags.map((tag) => (
                   <span
                     key={tag}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 border border-zinc-700 px-3 py-1.5 text-xs text-zinc-200"
+                    className="inline-flex items-center gap-1.5 rounded-xl glass-input px-3 py-1.5 text-xs text-zinc-200"
                   >
                     <span>{tag}</span>
                     <button
@@ -234,11 +238,11 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   value={newCustomTag}
                   onChange={(e) => setNewCustomTag(e.target.value)}
                   placeholder="New tag (e.g. Sci-Fi, 4K, Cozy)"
-                  className="flex-1 h-10 px-3 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-amber-500"
+                  className="flex-1 h-10 px-3 rounded-xl glass-input text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-amber-400"
                 />
                 <button
                   type="submit"
-                  className="min-h-[40px] px-3.5 rounded-xl bg-amber-500/15 border border-amber-500/40 hover:bg-amber-500/25 text-xs font-medium text-amber-300 flex items-center gap-1 shrink-0"
+                  className="min-h-[40px] px-3.5 rounded-xl bg-amber-500/15 border border-amber-400/45 hover:bg-amber-500/25 text-xs font-medium text-amber-300 flex items-center gap-1 shrink-0"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   Add
@@ -260,12 +264,12 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 Reset defaults
               </button>
             </div>
-            <div className="rounded-2xl bg-[#0b0b0e] border border-zinc-800 p-4 space-y-3">
+            <div className="rounded-2xl glass-subtle p-4 space-y-3">
               <div className="flex flex-wrap gap-2">
                 {sourceTags.map((tag) => (
                   <span
                     key={tag}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 border border-zinc-700 px-3 py-1.5 text-xs text-zinc-200"
+                    className="inline-flex items-center gap-1.5 rounded-xl glass-input px-3 py-1.5 text-xs text-zinc-200"
                   >
                     <span>{tag}</span>
                     <button
@@ -286,11 +290,11 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   value={newSourceTag}
                   onChange={(e) => setNewSourceTag(e.target.value)}
                   placeholder="Add source (e.g. Tablet, TV)"
-                  className="flex-1 h-10 px-3 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-amber-500"
+                  className="flex-1 h-10 px-3 rounded-xl glass-input text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-amber-400"
                 />
                 <button
                   type="submit"
-                  className="min-h-[40px] px-3.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-medium text-zinc-100 flex items-center gap-1 shrink-0"
+                  className="min-h-[40px] px-3.5 rounded-xl glass-input hover:bg-white/[0.08] text-xs font-medium text-zinc-100 flex items-center gap-1 shrink-0"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   Add
@@ -302,7 +306,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
           {/* Data Portability */}
           <section className="space-y-3">
             <h3 className="text-xs font-semibold text-zinc-400">Backup & Restore</h3>
-            <div className="rounded-2xl bg-[#0b0b0e] border border-zinc-800 p-4 space-y-3">
+            <div className="rounded-2xl glass-subtle p-4 space-y-3">
               <p className="text-xs text-zinc-400 leading-relaxed">
                 Export all {items.length} tracked {items.length === 1 ? 'item' : 'items'} as a portable JSON file, or restore a backup safely by TMDB ID.
               </p>
@@ -310,7 +314,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               <button
                 type="button"
                 onClick={handleExport}
-                className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-zinc-900 border border-zinc-700 text-sm font-medium text-zinc-100 hover:bg-zinc-800 transition-colors"
+                className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl glass-input text-sm font-medium text-zinc-100 hover:bg-white/[0.08] transition-colors"
               >
                 <Download className="w-4 h-4 text-emerald-400" />
                 Export Full Backup (.json)
@@ -327,7 +331,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 type="button"
                 disabled={importing}
                 onClick={() => fileInputRef.current?.click()}
-                className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-zinc-900 border border-zinc-700 text-sm font-medium text-zinc-100 hover:bg-zinc-800 disabled:opacity-60 transition-colors"
+                className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl glass-input text-sm font-medium text-zinc-100 hover:bg-white/[0.08] disabled:opacity-60 transition-colors"
               >
                 <Upload className="w-4 h-4 text-amber-400" />
                 {importing ? 'Importing Backup...' : 'Import Backup (.json)'}

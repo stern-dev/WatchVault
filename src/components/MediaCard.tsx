@@ -212,10 +212,10 @@ export const MediaCard: React.FC<MediaCardProps> = ({
 
   return (
     <article
-      className={`rounded-2xl bg-[#111114] border transition-colors p-3.5 sm:p-4 flex flex-col justify-between gap-3 ${
+      className={`glass-panel rounded-2xl transition-all duration-150 p-3.5 sm:p-4 flex flex-col justify-between gap-3 ${
         item.bucket === 'waiting' && item.hasNewRelease
-          ? 'border-amber-500/60 shadow-[0_0_24px_-8px_rgba(245,158,11,0.35)]'
-          : 'border-zinc-800/90 hover:border-zinc-700/90'
+          ? '!border-amber-400/55 shadow-[0_0_28px_-10px_rgba(245,158,11,0.38)]'
+          : 'hover:border-white/[0.16]'
       }`}
     >
       <div className="flex gap-3.5">
@@ -281,23 +281,26 @@ export const MediaCard: React.FC<MediaCardProps> = ({
             </p>
 
             {item.bucket === 'waiting' && item.hasNewRelease && (
-              <div className="mt-2 inline-flex items-center gap-1.5 rounded-md bg-amber-500/15 border border-amber-500/40 px-2 py-0.5 text-[11px] font-semibold text-amber-300">
-                <Sparkles className="w-3 h-3 shrink-0" />
+              <p className="mt-1.5 inline-flex items-center gap-1.5 text-xs font-semibold text-amber-300">
+                <Sparkles className="w-3.5 h-3.5 shrink-0 text-amber-400" />
                 <span>New Release Available</span>
-              </div>
+              </p>
             )}
 
-            {item.bucket === 'watched' && (
-              <div className="mt-1.5 flex items-center gap-2 text-xs">
+            {item.bucket === 'watched' && (item.watchedOrder !== null || item.completedAt) && (
+              <p className="mt-1.5 flex items-center gap-1.5 text-xs">
                 {item.watchedOrder !== null && (
-                  <span className="font-mono font-semibold text-emerald-400 bg-emerald-500/10 border border-emerald-500/25 rounded-md px-1.5 py-0.5">
+                  <span className="font-mono font-semibold text-emerald-400">
                     #{item.watchedOrder}
                   </span>
+                )}
+                {item.watchedOrder !== null && item.completedAt && (
+                  <span className="text-zinc-500" aria-hidden="true">·</span>
                 )}
                 {item.completedAt && (
                   <span className="text-zinc-400">{formatCompletedDate(item.completedAt)}</span>
                 )}
-              </div>
+              </p>
             )}
           </div>
 
@@ -312,9 +315,9 @@ export const MediaCard: React.FC<MediaCardProps> = ({
                   {watchedEps}/{totalEps} eps
                 </span>
               </div>
-              <div className="h-1.5 w-full rounded-full bg-zinc-800 overflow-hidden">
+              <div className="h-1.5 w-full rounded-full bg-white/[0.08] overflow-hidden">
                 <div
-                  className="h-full rounded-full bg-amber-500 transition-all duration-200"
+                  className="h-full rounded-full bg-gradient-to-r from-amber-500 via-amber-400 to-rose-500/90 transition-all duration-200"
                   style={{ width: `${tvProgressPct}%` }}
                 />
               </div>
@@ -323,7 +326,7 @@ export const MediaCard: React.FC<MediaCardProps> = ({
                   type="button"
                   disabled={busyAction}
                   onClick={handlePlusOne}
-                  className="flex-1 min-h-[42px] flex items-center justify-center gap-1.5 rounded-xl bg-amber-500 px-3 text-xs font-semibold text-zinc-950 hover:bg-amber-400 active:scale-[0.98] disabled:opacity-60 transition-all whitespace-nowrap"
+                  className="flex-1 min-h-[42px] flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 px-3 text-xs font-semibold text-zinc-950 hover:brightness-105 active:scale-[0.98] disabled:opacity-60 shadow-sm shadow-amber-500/20 transition-all whitespace-nowrap"
                 >
                   <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
                   1 Ep
@@ -333,7 +336,7 @@ export const MediaCard: React.FC<MediaCardProps> = ({
                   disabled={busyAction}
                   onClick={() => handleMove('watched')}
                   title="Mark series watched"
-                  className="min-h-[42px] px-3 rounded-xl border border-zinc-700 bg-zinc-900 text-xs font-medium text-zinc-300 hover:text-emerald-300 hover:border-emerald-500/40 transition-colors whitespace-nowrap"
+                  className="min-h-[42px] px-3 rounded-xl glass-subtle text-xs font-medium text-zinc-300 hover:text-emerald-300 hover:border-emerald-400/40 transition-colors whitespace-nowrap"
                 >
                   Finish
                 </button>
@@ -357,13 +360,13 @@ export const MediaCard: React.FC<MediaCardProps> = ({
                 onMouseUp={commitMovieSlider}
                 onTouchEnd={commitMovieSlider}
                 onKeyUp={commitMovieSlider}
-                className="w-full accent-amber-500 cursor-pointer h-2 bg-zinc-800 rounded-lg"
+                className="w-full accent-amber-400 cursor-pointer h-2 bg-white/[0.08] rounded-lg"
               />
               <button
                 type="button"
                 disabled={busyAction}
                 onClick={() => handleMove('watched')}
-                className="w-full min-h-[42px] flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-3 text-xs font-semibold text-zinc-950 hover:bg-emerald-400 active:scale-[0.98] disabled:opacity-60 transition-all whitespace-nowrap"
+                className="w-full min-h-[42px] flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-400 to-emerald-500 px-3 text-xs font-semibold text-zinc-950 hover:brightness-105 active:scale-[0.98] disabled:opacity-60 shadow-sm shadow-emerald-500/20 transition-all whitespace-nowrap"
               >
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 Mark Watched
@@ -419,10 +422,10 @@ export const MediaCard: React.FC<MediaCardProps> = ({
                   type="button"
                   disabled={busyAction}
                   onClick={() => handleMove('watching')}
-                  className={`flex-1 min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl px-2.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                  className={`flex-1 min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl px-2.5 text-xs font-semibold transition-all whitespace-nowrap ${
                     item.hasNewRelease
-                      ? 'bg-amber-500 text-zinc-950 hover:bg-amber-400'
-                      : 'bg-zinc-800 text-zinc-200 hover:bg-zinc-700'
+                      ? 'bg-gradient-to-r from-amber-400 to-amber-500 text-zinc-950 hover:brightness-105 shadow-sm shadow-amber-500/20'
+                      : 'glass-subtle text-zinc-200 hover:bg-white/[0.09]'
                   }`}
                 >
                   <Play className="w-3 h-3" />
@@ -432,7 +435,7 @@ export const MediaCard: React.FC<MediaCardProps> = ({
                   type="button"
                   disabled={busyAction}
                   onClick={() => handleMove('up_next')}
-                  className="min-h-[40px] px-2.5 rounded-xl border border-zinc-700 text-xs font-medium text-zinc-300 hover:bg-zinc-800 transition-colors whitespace-nowrap"
+                  className="min-h-[40px] px-2.5 rounded-xl glass-subtle text-xs font-medium text-zinc-300 hover:bg-white/[0.09] transition-colors whitespace-nowrap"
                 >
                   Up Next
                 </button>
@@ -455,7 +458,7 @@ export const MediaCard: React.FC<MediaCardProps> = ({
                   type="button"
                   disabled={busyAction}
                   onClick={() => handleMove('watching')}
-                  className="flex-1 min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl bg-amber-500 px-3 text-xs font-semibold text-zinc-950 hover:bg-amber-400 transition-colors whitespace-nowrap"
+                  className="flex-1 min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 px-3 text-xs font-semibold text-zinc-950 hover:brightness-105 shadow-sm shadow-amber-500/20 transition-all whitespace-nowrap"
                 >
                   <ArrowRight className="w-3.5 h-3.5" />
                   Start Watching
@@ -464,7 +467,7 @@ export const MediaCard: React.FC<MediaCardProps> = ({
                   type="button"
                   disabled={busyAction}
                   onClick={() => handleMove('watched')}
-                  className="min-h-[40px] px-3 rounded-xl border border-zinc-700 text-xs font-medium text-zinc-300 hover:text-emerald-300 hover:border-emerald-500/40 transition-colors whitespace-nowrap"
+                  className="min-h-[40px] px-3 rounded-xl glass-subtle text-xs font-medium text-zinc-300 hover:text-emerald-300 hover:border-emerald-400/40 transition-colors whitespace-nowrap"
                 >
                   Watched
                 </button>
@@ -480,7 +483,7 @@ export const MediaCard: React.FC<MediaCardProps> = ({
 
       {/* Quick Card Tag Assignment Panel */}
       {tagMenuOpen && (
-        <div className="rounded-xl bg-[#0b0b0e] border border-zinc-800 p-3 space-y-2.5">
+        <div className="rounded-xl glass-subtle p-3 space-y-2.5">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-zinc-300 flex items-center gap-1.5">
               <Tag className="w-3 h-3 text-amber-400" />
@@ -506,7 +509,7 @@ export const MediaCard: React.FC<MediaCardProps> = ({
                   className={`min-h-[32px] px-2.5 rounded-lg text-xs border transition-colors whitespace-nowrap ${
                     active
                       ? 'bg-amber-500 text-zinc-950 border-amber-400 font-semibold'
-                      : 'bg-zinc-900 border-zinc-800 text-zinc-300 hover:border-zinc-700'
+                      : 'glass-input text-zinc-300 hover:border-white/20'
                   }`}
                 >
                   {tag}
@@ -521,12 +524,12 @@ export const MediaCard: React.FC<MediaCardProps> = ({
               value={newTagInput}
               onChange={(e) => setNewTagInput(e.target.value)}
               placeholder="Add custom tag..."
-              className="flex-1 h-8 px-2.5 rounded-lg bg-zinc-900 border border-zinc-800 text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-amber-500"
+              className="flex-1 h-8 px-2.5 rounded-lg glass-input text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-amber-400"
             />
             <button
               type="submit"
               disabled={savingTags || !newTagInput.trim()}
-              className="min-h-[32px] px-2.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 text-xs font-medium text-zinc-200"
+              className="min-h-[32px] px-2.5 rounded-lg glass-input hover:bg-white/[0.09] disabled:opacity-50 text-xs font-medium text-zinc-200"
             >
               Add
             </button>
@@ -534,8 +537,8 @@ export const MediaCard: React.FC<MediaCardProps> = ({
         </div>
       )}
 
-      {/* Inline Memory Note Callout */}
-      <div className="rounded-xl bg-[#0b0b0e] border border-zinc-800/80 px-3 py-2">
+      {/* Inline Memory Note separated by clean hairline divider */}
+      <div className="border-t border-white/[0.07] pt-2.5">
         {editingNote ? (
           <div className="space-y-2">
             <input

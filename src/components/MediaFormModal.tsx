@@ -7,6 +7,7 @@ import {
   SeasonMapEntry,
 } from '../types/media';
 import { PosterImage } from './PosterImage';
+import { MaasaiBeadDivider } from './KenyanMotifs';
 
 export interface MediaFormDraft {
   mode: 'create' | 'edit';
@@ -132,20 +133,23 @@ export const MediaFormModal: React.FC<MediaFormModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm sm:p-4">
-      <div className="w-full sm:max-w-lg max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-2xl bg-[#111114] border border-zinc-800 shadow-2xl">
-        <div className="sticky top-0 z-10 bg-[#111114]/95 backdrop-blur-md px-5 py-4 border-b border-zinc-800/80 flex items-center justify-between">
-          <h2 className="font-display font-semibold text-base text-zinc-50">
-            {draft.mode === 'create' ? 'Add to WatchVault' : 'Edit Title'}
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close dialog"
-            className="min-h-[40px] min-w-[40px] -mr-2 flex items-center justify-center rounded-xl text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/70"
-          >
-            <X className="w-5 h-5" />
-          </button>
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/65 backdrop-blur-md sm:p-4">
+      <div className="w-full sm:max-w-lg max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-2xl glass-panel-elevated">
+        <div className="sticky top-0 z-10 glass-bar border-b border-white/[0.08]">
+          <div className="px-5 py-4 flex items-center justify-between">
+            <h2 className="font-display font-semibold text-base text-zinc-50">
+              {draft.mode === 'create' ? 'Add to WatchVault' : 'Edit Title'}
+            </h2>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close dialog"
+              className="min-h-[40px] min-w-[40px] -mr-2 flex items-center justify-center rounded-xl text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.08]"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+          <MaasaiBeadDivider className="w-full h-[2px] opacity-75" />
         </div>
 
         <form onSubmit={handleSave} className="p-5 space-y-5">
@@ -192,8 +196,8 @@ export const MediaFormModal: React.FC<MediaFormModalProps> = ({
                   onClick={() => setCategory(cat)}
                   className={`min-h-[40px] rounded-xl text-xs font-medium border transition-colors ${
                     category === cat
-                      ? 'bg-amber-500/15 border-amber-500/50 text-amber-300'
-                      : 'bg-zinc-900 border-zinc-800 text-zinc-300 hover:border-zinc-700'
+                      ? 'bg-amber-500/20 border-amber-400/55 text-amber-300'
+                      : 'glass-subtle text-zinc-300 hover:border-white/20'
                   }`}
                 >
                   {cat}
@@ -214,7 +218,7 @@ export const MediaFormModal: React.FC<MediaFormModalProps> = ({
                   className={`min-h-[40px] rounded-xl text-xs font-medium border transition-colors ${
                     bucket === b.id
                       ? 'bg-amber-500 text-zinc-950 border-amber-400 font-semibold'
-                      : 'bg-zinc-900 border-zinc-800 text-zinc-300 hover:border-zinc-700'
+                      : 'glass-subtle text-zinc-300 hover:border-white/20'
                   }`}
                 >
                   {b.label}
@@ -234,7 +238,7 @@ export const MediaFormModal: React.FC<MediaFormModalProps> = ({
                   max={Math.max(500, draft.seasonsMap.length || 50)}
                   value={currentSeason}
                   onChange={(e) => setCurrentSeason(Math.max(1, Number(e.target.value) || 1))}
-                  className="w-full h-10 px-3 rounded-xl bg-zinc-900 border border-zinc-800 font-mono text-sm text-zinc-100 focus:outline-none focus:border-amber-500"
+                  className="w-full h-10 px-3 rounded-xl glass-input font-mono text-sm text-zinc-100 focus:outline-none focus:border-amber-400"
                 />
               </div>
               <div className="space-y-1.5">
@@ -245,7 +249,7 @@ export const MediaFormModal: React.FC<MediaFormModalProps> = ({
                   max={5000}
                   value={currentEpisode}
                   onChange={(e) => setCurrentEpisode(Math.max(0, Number(e.target.value) || 0))}
-                  className="w-full h-10 px-3 rounded-xl bg-zinc-900 border border-zinc-800 font-mono text-sm text-zinc-100 focus:outline-none focus:border-amber-500"
+                  className="w-full h-10 px-3 rounded-xl glass-input font-mono text-sm text-zinc-100 focus:outline-none focus:border-amber-400"
                 />
               </div>
             </div>
@@ -279,8 +283,8 @@ export const MediaFormModal: React.FC<MediaFormModalProps> = ({
                 onClick={() => setSourceTag('')}
                 className={`min-h-[36px] px-3 rounded-xl text-xs border transition-colors ${
                   sourceTag === ''
-                    ? 'bg-zinc-200 text-zinc-950 border-zinc-200 font-medium'
-                    : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                    ? 'bg-zinc-100 text-zinc-950 border-zinc-100 font-medium'
+                    : 'glass-subtle text-zinc-400 hover:text-zinc-200'
                 }`}
               >
                 None
@@ -292,8 +296,8 @@ export const MediaFormModal: React.FC<MediaFormModalProps> = ({
                   onClick={() => setSourceTag(tag)}
                   className={`min-h-[36px] px-3 rounded-xl text-xs border transition-colors ${
                     sourceTag === tag
-                      ? 'bg-amber-500/15 border-amber-500/50 text-amber-300 font-medium'
-                      : 'bg-zinc-900 border-zinc-800 text-zinc-300 hover:border-zinc-700'
+                      ? 'bg-amber-500/20 border-amber-400/55 text-amber-300 font-medium'
+                      : 'glass-subtle text-zinc-300 hover:border-white/20'
                   }`}
                 >
                   {tag}
@@ -318,7 +322,7 @@ export const MediaFormModal: React.FC<MediaFormModalProps> = ({
                     className={`min-h-[36px] px-3 rounded-xl text-xs border transition-colors ${
                       active
                         ? 'bg-amber-500 text-zinc-950 border-amber-400 font-semibold'
-                        : 'bg-zinc-900 border-zinc-800 text-zinc-300 hover:border-zinc-700'
+                        : 'glass-subtle text-zinc-300 hover:border-white/20'
                     }`}
                   >
                     {tag}
@@ -339,12 +343,12 @@ export const MediaFormModal: React.FC<MediaFormModalProps> = ({
                   }
                 }}
                 placeholder="Add custom tag..."
-                className="flex-1 h-9 px-3 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-amber-500"
+                className="flex-1 h-9 px-3 rounded-xl glass-input text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-amber-400"
               />
               <button
                 type="button"
                 onClick={handleAddInlineTag}
-                className="min-h-[36px] px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-medium text-zinc-200 flex items-center gap-1"
+                className="min-h-[36px] px-3 rounded-xl glass-subtle hover:bg-white/[0.09] text-xs font-medium text-zinc-200 flex items-center gap-1"
               >
                 <Plus className="w-3.5 h-3.5" />
                 Add
@@ -361,7 +365,7 @@ export const MediaFormModal: React.FC<MediaFormModalProps> = ({
               value={memoryNote}
               onChange={(e) => setMemoryNote(e.target.value)}
               placeholder='e.g. "Stopped at 28:40 right after the bridge ambush"'
-              className="w-full p-3 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-amber-500 resize-none"
+              className="w-full p-3 rounded-xl glass-input text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-amber-400 resize-none"
             />
           </div>
 
@@ -373,7 +377,7 @@ export const MediaFormModal: React.FC<MediaFormModalProps> = ({
                     type="button"
                     disabled={saving}
                     onClick={handleDelete}
-                    className="min-h-[44px] px-3 rounded-xl bg-rose-500/20 border border-rose-500/40 text-xs font-semibold text-rose-300 hover:bg-rose-500/30"
+                    className="min-h-[44px] px-3 rounded-xl bg-rose-500/20 border border-rose-500/45 text-xs font-semibold text-rose-200 hover:bg-rose-500/30"
                   >
                     Confirm Remove
                   </button>
@@ -390,7 +394,7 @@ export const MediaFormModal: React.FC<MediaFormModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setConfirmDelete(true)}
-                  className="min-h-[44px] px-3 rounded-xl border border-zinc-800 text-xs font-medium text-rose-400 hover:bg-rose-500/10 hover:border-rose-500/30 flex items-center gap-1.5 transition-colors"
+                  className="min-h-[44px] px-3 rounded-xl glass-subtle text-xs font-medium text-rose-400 hover:bg-rose-500/15 hover:border-rose-500/35 flex items-center gap-1.5 transition-colors"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                   Remove
@@ -403,7 +407,7 @@ export const MediaFormModal: React.FC<MediaFormModalProps> = ({
             <button
               type="submit"
               disabled={saving}
-              className="min-h-[44px] px-6 rounded-xl bg-amber-500 text-sm font-semibold text-zinc-950 hover:bg-amber-400 disabled:opacity-60 flex items-center gap-2 transition-colors"
+              className="min-h-[44px] px-6 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 text-sm font-semibold text-zinc-950 hover:brightness-105 disabled:opacity-60 shadow-lg shadow-amber-500/20 flex items-center gap-2 transition-all"
             >
               {saving && <Loader2 className="w-4 h-4 animate-spin" />}
               {draft.mode === 'create' ? 'Save to Vault' : 'Save Changes'}

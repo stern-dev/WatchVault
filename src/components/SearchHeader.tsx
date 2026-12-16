@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Film, Loader2, Search, Settings, X } from 'lucide-react';
+import { CheckCircle2, Loader2, Search, Settings, X } from 'lucide-react';
 import { searchTmdb } from '../lib/tmdb';
 import { MediaItem, TMDBSearchResult } from '../types/media';
+import { KenyanEmblem, MaasaiBeadDivider } from './KenyanMotifs';
 import { PosterImage } from './PosterImage';
 
 interface SearchHeaderProps {
@@ -84,12 +85,10 @@ export const SearchHeader: React.FC<SearchHeaderProps> = ({
   };
 
   return (
-    <header className="sticky top-0 z-30 h-14 bg-[#09090b]/90 backdrop-blur-md border-b border-zinc-800/80">
-      <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-3 sm:gap-6">
+    <header className="sticky top-0 z-30 glass-bar border-b border-white/[0.08]">
+      <div className="max-w-7xl mx-auto h-14 px-4 sm:px-6 flex items-center justify-between gap-3 sm:gap-6">
         <div className="flex items-center gap-2.5 shrink-0">
-          <div className="w-8 h-8 rounded-lg bg-amber-500/15 border border-amber-500/30 flex items-center justify-center">
-            <Film className="w-4 h-4 text-amber-400" />
-          </div>
+          <KenyanEmblem className="w-8 h-8 shrink-0" />
           <span className="font-display font-bold text-base sm:text-lg tracking-tight text-zinc-50 whitespace-nowrap shrink-0">
             WatchVault
           </span>
@@ -110,7 +109,7 @@ export const SearchHeader: React.FC<SearchHeaderProps> = ({
               }}
               placeholder="Search TMDB movies, shows, animations..."
               aria-label="Search TMDB"
-              className="w-full h-10 pl-9 pr-9 rounded-xl bg-[#111114] border border-zinc-800 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-amber-500/70 transition-colors"
+              className="w-full h-10 pl-9 pr-9 rounded-xl glass-input text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-amber-400/70 transition-colors"
             />
             {loading ? (
               <Loader2 className="w-4 h-4 text-amber-400 animate-spin absolute right-3" />
@@ -131,7 +130,7 @@ export const SearchHeader: React.FC<SearchHeaderProps> = ({
           </div>
 
           {open && query.trim().length >= 2 && (
-            <div className="absolute left-0 right-0 mt-2 rounded-2xl bg-[#111114] border border-zinc-800 shadow-2xl overflow-hidden max-h-[70vh] overflow-y-auto z-50">
+            <div className="absolute left-0 right-0 mt-2 rounded-2xl glass-panel-elevated overflow-hidden max-h-[70vh] overflow-y-auto z-50">
               {error ? (
                 <div className="p-4 text-xs text-rose-300">{error}</div>
               ) : results.length === 0 && !loading ? (
@@ -139,7 +138,7 @@ export const SearchHeader: React.FC<SearchHeaderProps> = ({
                   No Movies, TV Shows, or Animations matched "{query.trim()}".
                 </div>
               ) : (
-                <ul className="divide-y divide-zinc-800/70">
+                <ul className="divide-y divide-white/[0.07]">
                   {results.map((res) => {
                     const existing = existingMap.get(`${res.mediaType}:${res.tmdbId}`);
                     const isWatched = existing?.bucket === 'watched';
@@ -148,7 +147,7 @@ export const SearchHeader: React.FC<SearchHeaderProps> = ({
                         <button
                           type="button"
                           onClick={() => handleSelect(res)}
-                          className="w-full text-left p-3 flex items-center gap-3 hover:bg-zinc-900/90 transition-colors"
+                          className="w-full text-left p-3 flex items-center gap-3 hover:bg-white/[0.06] transition-colors"
                         >
                           <PosterImage
                             posterPath={res.posterPath}
@@ -165,21 +164,19 @@ export const SearchHeader: React.FC<SearchHeaderProps> = ({
                               {res.releaseYear ? ` · ${res.releaseYear}` : ''}
                             </p>
                             {existing && (
-                              <div
-                                className={`inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-md border ${
-                                  isWatched
-                                    ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-                                    : 'bg-amber-500/10 border-amber-500/30 text-amber-300'
+                              <p
+                                className={`inline-flex items-center gap-1.5 text-[11px] font-medium ${
+                                  isWatched ? 'text-emerald-400' : 'text-amber-300'
                                 }`}
                               >
                                 <CheckCircle2 className="w-3 h-3 shrink-0" />
                                 <span>
                                   {BUCKET_LABELS[existing.bucket]}
                                   {isWatched && existing.watchedOrder
-                                    ? ` (#${existing.watchedOrder})`
+                                    ? ` · #${existing.watchedOrder}`
                                     : ''}
                                 </span>
-                              </div>
+                              </p>
                             )}
                           </div>
                         </button>
@@ -196,11 +193,12 @@ export const SearchHeader: React.FC<SearchHeaderProps> = ({
           type="button"
           onClick={onOpenSettings}
           aria-label="Open Settings"
-          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border border-zinc-800 bg-[#111114] text-zinc-300 hover:text-zinc-50 hover:border-zinc-700 transition-colors shrink-0"
+          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl glass-input text-zinc-300 hover:text-amber-300 hover:border-amber-400/40 transition-colors shrink-0"
         >
           <Settings className="w-4 h-4" />
         </button>
       </div>
+      <MaasaiBeadDivider className="w-full h-[2px] opacity-80" />
     </header>
   );
 };

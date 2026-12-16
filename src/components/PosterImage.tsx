@@ -23,11 +23,11 @@ export const PosterImage: React.FC<PosterImageProps> = ({
     const Icon = category === 'Movie' ? Film : category === 'Animation' ? Clapperboard : Tv;
     return (
       <div
-        className={`${className} shrink-0 rounded-xl bg-gradient-to-br from-zinc-800 via-zinc-900 to-zinc-950 border border-zinc-800 flex flex-col items-center justify-center p-2 text-center select-none`}
+        className={`${className} shrink-0 rounded-xl bg-gradient-to-br from-[#1f1922] via-[#131218] to-[#08080b] border border-white/[0.1] flex flex-col items-center justify-center p-2 text-center select-none`}
         aria-label={title}
       >
-        <Icon className="w-5 h-5 text-zinc-500 mb-1.5" />
-        <span className="text-[10px] leading-tight text-zinc-400 line-clamp-2 font-medium">
+        <Icon className="w-5 h-5 text-amber-400/70 mb-1.5" />
+        <span className="text-[10px] leading-tight text-zinc-300 line-clamp-2 font-medium">
           {title}
         </span>
       </div>
@@ -41,7 +41,7 @@ export const PosterImage: React.FC<PosterImageProps> = ({
       referrerPolicy="no-referrer"
       loading="lazy"
       onError={() => setFailed(true)}
-      className={`${className} shrink-0 rounded-xl object-cover bg-zinc-900 border border-zinc-800/80`}
+      className={`${className} shrink-0 rounded-xl object-cover bg-[#101014] border border-white/[0.1] shadow-md`}
     />
   );
 };
