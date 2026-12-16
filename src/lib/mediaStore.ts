@@ -2,6 +2,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  increment,
   limit,
   onSnapshot,
   query,
@@ -155,6 +156,11 @@ export function subscribeToMediaItems(
               ? d.nextReleaseLabel.trim()
               : null,
           lastCheckedAt: d.lastCheckedAt ? toTimestampMs(d.lastCheckedAt) : null,
+          rewatchCount:
+            typeof d.rewatchCount === 'number' && d.rewatchCount >= 0
+              ? Math.min(500, Math.floor(d.rewatchCount))
+              : 0,
+          lastRewatchedAt: d.lastRewatchedAt ? toTimestampMs(d.lastRewatchedAt) : null,
         };
       });
 
@@ -228,6 +234,8 @@ export async function createMediaItem(uid: string, payload: CreateMediaPayload):
     nextReleaseDate: payload.nextReleaseDate ? clampStr(payload.nextReleaseDate, 20) : null,
     nextReleaseLabel: payload.nextReleaseLabel ? clampStr(payload.nextReleaseLabel, 200) : null,
     lastCheckedAt: serverTimestamp(),
+    rewatchCount: 0,
+    lastRewatchedAt: null,
   };
 
   try {
@@ -272,6 +280,19 @@ export async function updateItemCustomTags(itemId: string, customTags: string[])
   try {
     await updateDoc(docRef, {
       customTags: sanitizeCustomTags(customTags),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `${MEDIA_COLLECTION}/${itemId}`);
+  }
+}
+
+export async function incrementItemRewatch(itemId: string): Promise<void> {
+  const docRef = doc(db, MEDIA_COLLECTION, itemId);
+  try {
+    await updateDoc(docRef, {
+      rewatchCount: increment(1),
+      lastRewatchedAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -348,11 +369,16 @@ export async function updateMediaItemDetails(
     memoryNote: string;
     sourceTag: string;
     customTags: string[];
+    rewatchCount?: number;
   },
   nextWatchedOrder: number
 ): Promise<void> {
   const docRef = doc(db, MEDIA_COLLECTION, item.id);
   const isWatched = updates.bucket === 'watched';
+  const nextRewatchCount =
+    typeof updates.rewatchCount === 'number'
+      ? Math.max(0, Math.min(500, Math.floor(updates.rewatchCount)))
+      : Math.max(0, Math.min(500, Math.floor(item.rewatchCount ?? 0)));
 
   try {
     await updateDoc(docRef, {
@@ -380,6 +406,10 @@ export async function updateMediaItemDetails(
       customTags: sanitizeCustomTags(updates.customTags),
       nextReleaseDate: item.nextReleaseDate ? clampStr(item.nextReleaseDate, 20) : null,
       nextReleaseLabel: item.nextReleaseLabel ? clampStr(item.nextReleaseLabel, 200) : null,
+      rewatchCount: nextRewatchCount,
+      lastRewatchedAt: item.lastRewatchedAt
+        ? Timestamp.fromMillis(toTimestampMs(item.lastRewatchedAt))
+        : null,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -492,6 +522,14 @@ export async function importBackupMediaItems(
       nextReleaseDate: r.nextReleaseDate ? clampStr(r.nextReleaseDate, 20) : null,
       nextReleaseLabel: r.nextReleaseLabel ? clampStr(r.nextReleaseLabel, 200) : null,
       lastCheckedAt: null,
+      rewatchCount:
+        typeof r.rewatchCount === 'number' && Number.isFinite(r.rewatchCount) && r.rewatchCount >= 0
+          ? Math.min(500, Math.floor(r.rewatchCount))
+          : 0,
+      lastRewatchedAt:
+        toTimestampMs(r.lastRewatchedAt) > 0
+          ? Timestamp.fromMillis(toTimestampMs(r.lastRewatchedAt))
+          : null,
     };
 
     validOps.push({ ref: doc(db, MEDIA_COLLECTION, id), data });

@@ -409,6 +409,45 @@ async function startServer() {
     }
   });
 
+  // 5. TMDB TV Season Episodes
+  app.get('/api/tmdb/tv/:id/season/:seasonNumber', async (req: Request, res: Response) => {
+    const id = String(req.params.id || '');
+    const seasonRaw = String(req.params.seasonNumber || '');
+
+    if (!/^\d+$/.test(id)) {
+      res.status(400).json({ error: 'Invalid TMDB TV ID.' });
+      return;
+    }
+    const seasonNum = Number(seasonRaw);
+    if (!/^\d+$/.test(seasonRaw) || seasonNum < 1 || seasonNum > 500) {
+      res.status(400).json({ error: 'Invalid season number.' });
+      return;
+    }
+
+    try {
+      const data = await fetchTmdbJson(`/tv/${id}/season/${seasonNum}`);
+      const episodes = (Array.isArray(data?.episodes) ? data.episodes : [])
+        .map((ep: any) => ({
+          episodeNumber: Number(ep.episode_number || 0),
+          name: String(ep.name || `Episode ${ep.episode_number || ''}`).trim(),
+          runtime: typeof ep.runtime === 'number' && ep.runtime > 0 ? ep.runtime : null,
+          airDate: ep.air_date ? String(ep.air_date) : '',
+        }))
+        .filter((ep: any) => ep.episodeNumber >= 1)
+        .sort((a: any, b: any) => a.episodeNumber - b.episodeNumber);
+
+      res.json({
+        seasonNumber: Number(data?.season_number || seasonNum),
+        name: String(data?.name || `Season ${seasonNum}`),
+        airDate: data?.air_date ? String(data.air_date) : '',
+        episodes,
+      });
+    } catch (error: any) {
+      const status = error?.status || 500;
+      res.status(status).json({ error: error?.message || 'Failed to fetch TMDB season episodes.' });
+    }
+  });
+
   if (process.env.NODE_ENV !== 'production') {
     const hmrDisabled = process.env.DISABLE_HMR === 'true';
     const vite = await createViteServer({

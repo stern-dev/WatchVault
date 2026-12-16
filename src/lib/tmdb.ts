@@ -3,6 +3,7 @@ import {
   TMDBMovieDetails,
   TMDBRichDetails,
   TMDBSearchResult,
+  TMDBSeasonEpisodes,
   TMDBTVDetails,
 } from '../types/media';
 
@@ -58,6 +59,18 @@ export async function fetchTmdbRichDetails(
   const data = await res.json();
   if (!res.ok) {
     throw new Error(data?.error || 'Failed to fetch title details');
+  }
+  return data;
+}
+
+export async function fetchTmdbSeasonEpisodes(
+  tmdbId: number,
+  seasonNumber: number
+): Promise<TMDBSeasonEpisodes> {
+  const res = await fetch(`/api/tmdb/tv/${tmdbId}/season/${seasonNumber}`);
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data?.error || 'Failed to fetch season episodes');
   }
   return data;
 }

@@ -224,10 +224,16 @@ export const ViewingStatsModal: React.FC<ViewingStatsModalProps> = ({
         ? Math.round((items.filter((i) => i.bucket === 'watched').length / items.length) * 100)
         : 0;
 
+    const totalRewatches = items.reduce(
+      (sum, item) => sum + Math.max(0, item.rewatchCount ?? 0),
+      0
+    );
+
     return {
       scopedCount: scopedItems.length,
       watchedCount: watchedInScope.length,
       completionRate,
+      totalRewatches,
       bucketCounts,
       totalEpisodesLogged,
       activeWatchingCount: activeWatching.length,
@@ -374,7 +380,8 @@ export const ViewingStatsModal: React.FC<ViewingStatsModalProps> = ({
                     {stats.watchedCount}
                   </p>
                   <p className="text-[11px] text-zinc-400 font-mono tabular-nums">
-                    {stats.completionRate}% overall completion
+                    {stats.completionRate}% overall
+                    {stats.totalRewatches > 0 ? ` · ${stats.totalRewatches} rewatches` : ' completion'}
                   </p>
                 </div>
 

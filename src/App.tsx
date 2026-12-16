@@ -16,6 +16,7 @@ import {
   Tag,
   X,
 } from 'lucide-react';
+import { EpisodeChecklistModal } from './components/EpisodeChecklistModal';
 import { GoogleAuthGate } from './components/GoogleAuthGate';
 import { MediaCard } from './components/MediaCard';
 import { MediaFormDraft, MediaFormModal } from './components/MediaFormModal';
@@ -33,6 +34,7 @@ import { auth } from './lib/firebase';
 import {
   createMediaItem,
   importBackupMediaItems,
+  incrementItemRewatch,
   loadOfflineSnapshot,
   moveItemToBucket,
   removeMediaItem,
@@ -176,6 +178,7 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [statsOpen, setStatsOpen] = useState(false);
   const [detailsItem, setDetailsItem] = useState<MediaItem | null>(null);
+  const [checklistItem, setChecklistItem] = useState<MediaItem | null>(null);
   const [tonightsPick, setTonightsPick] = useState<MediaItem | null>(null);
   const [toast, setToast] = useState<PromptToast | null>(null);
 
@@ -529,6 +532,7 @@ export default function App() {
         memoryNote: existingItem.memoryNote,
         sourceTag: existingItem.sourceTag,
         customTags: existingItem.customTags || [],
+        rewatchCount: existingItem.rewatchCount ?? 0,
       });
       showToast({
         message: `"${existingItem.title}" is already in ${existingItem.bucket.replace('_', ' ')}.`,
@@ -619,6 +623,7 @@ export default function App() {
       memoryNote: item.memoryNote,
       sourceTag: item.sourceTag,
       customTags: item.customTags || [],
+      rewatchCount: item.rewatchCount ?? 0,
     });
   };
 
@@ -642,6 +647,7 @@ export default function App() {
     memoryNote: string;
     sourceTag: string;
     customTags: string[];
+    rewatchCount?: number;
   }) => {
     if (!user || !formDraft) return;
     registerNewCustomTags(values.customTags);
@@ -796,6 +802,75 @@ export default function App() {
 
   const handleUpdateMovieProgress = async (item: MediaItem, percent: number) => {
     await updateItemProgress(item.id, item.currentSeason, percent);
+  };
+
+  const handleSelectEpisode = async (
+    item: MediaItem,
+    seasonNumber: number,
+    episodeNumber: number
+  ) => {
+    await updateItemProgress(item.id, seasonNumber, episodeNumber);
+
+    const sortedSeasons = [...(item.seasonsMap || [])].sort(
+      (a, b) => a.seasonNumber - b.seasonNumber
+    );
+    const selectedSeasonEntry = sortedSeasons.find((s) => s.seasonNumber === seasonNumber);
+    const hasLaterSeason = sortedSeasons.some(
+      (s) => s.seasonNumber > seasonNumber && s.episodeCount > 0
+    );
+
+    if (
+      item.bucket === 'watching' &&
+      !hasLaterSeason &&
+      selectedSeasonEntry &&
+      selectedSeasonEntry.episodeCount > 0 &&
+      episodeNumber >= selectedSeasonEntry.episodeCount
+    ) {
+      const isReturning =
+        item.seriesStatus === 'Returning Series' || item.seriesStatus === 'In Production';
+      if (isReturning) {
+        showToast(
+          {
+            message: 'Caught up! Move to Waiting for Next Season?',
+            actionLabel: 'Move to Waiting',
+            onAction: async () => {
+              await moveItemToBucket(item, 'waiting', maxWatchedOrder + 1, {
+                currentSeason: seasonNumber,
+                currentEpisode: episodeNumber,
+                hasNewRelease: false,
+              });
+              setChecklistItem(null);
+              setToast(null);
+            },
+          },
+          10000
+        );
+      } else {
+        showToast(
+          {
+            message: 'Series finished! Move to Watched?',
+            actionLabel: 'Move to Watched',
+            onAction: async () => {
+              await moveItemToBucket(item, 'watched', maxWatchedOrder + 1, {
+                currentSeason: seasonNumber,
+                currentEpisode: episodeNumber,
+              });
+              setChecklistItem(null);
+              setToast(null);
+            },
+          },
+          10000
+        );
+      }
+    }
+  };
+
+  const handleIncrementRewatch = async (item: MediaItem) => {
+    await incrementItemRewatch(item.id);
+    const nextCount = (item.rewatchCount ?? 0) + 1;
+    showToast({
+      message: `Logged rewatch #${nextCount} for "${item.title}".`,
+    });
   };
 
   const handleMoveBucket = async (item: MediaItem, targetBucket: MediaBucket) => {
@@ -1382,6 +1457,8 @@ export default function App() {
                   onUpdateCustomTags={handleUpdateCardCustomTags}
                   onEdit={handleOpenEditModal}
                   onOpenDetails={(selected) => setDetailsItem(selected)}
+                  onOpenEpisodes={(selected) => setChecklistItem(selected)}
+                  onIncrementRewatch={handleIncrementRewatch}
                 />
               ))}
             </div>
@@ -1500,6 +1577,18 @@ export default function App() {
         isOnline={isOnline}
         onClose={() => setDetailsItem(null)}
         onQuickAddSequel={handleQuickAddSequel}
+        onSelectEpisode={handleSelectEpisode}
+      />
+
+      <EpisodeChecklistModal
+        item={
+          checklistItem
+            ? items.find((i) => i.id === checklistItem.id) ?? checklistItem
+            : null
+        }
+        isOnline={isOnline}
+        onClose={() => setChecklistItem(null)}
+        onSelectEpisode={handleSelectEpisode}
       />
 
       <TonightsPickModal

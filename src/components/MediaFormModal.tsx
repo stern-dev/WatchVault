@@ -31,6 +31,7 @@ export interface MediaFormDraft {
   customTags: string[];
   nextReleaseDate?: string | null;
   nextReleaseLabel?: string | null;
+  rewatchCount?: number;
 }
 
 interface MediaFormModalProps {
@@ -46,6 +47,7 @@ interface MediaFormModalProps {
     memoryNote: string;
     sourceTag: string;
     customTags: string[];
+    rewatchCount?: number;
   }) => Promise<void>;
   onDelete?: (item: MediaItem) => Promise<void>;
 }
@@ -73,6 +75,9 @@ export const MediaFormModal: React.FC<MediaFormModalProps> = ({
   const [memoryNote, setMemoryNote] = useState<string>(draft.memoryNote);
   const [sourceTag, setSourceTag] = useState<string>(draft.sourceTag);
   const [customTags, setCustomTags] = useState<string[]>(draft.customTags || []);
+  const [rewatchCount, setRewatchCount] = useState<number>(
+    Math.max(0, Math.min(500, Math.floor(draft.rewatchCount ?? 0)))
+  );
   const [newTagText, setNewTagText] = useState('');
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -111,6 +116,7 @@ export const MediaFormModal: React.FC<MediaFormModalProps> = ({
         memoryNote: memoryNote.trim(),
         sourceTag,
         customTags,
+        rewatchCount,
       });
       onClose();
     } catch (err: any) {
@@ -268,6 +274,24 @@ export const MediaFormModal: React.FC<MediaFormModalProps> = ({
                 value={Math.min(99, Math.max(0, currentEpisode))}
                 onChange={(e) => setCurrentEpisode(Number(e.target.value))}
                 className="w-full accent-amber-500 cursor-pointer"
+              />
+            </div>
+          )}
+
+          {bucket === 'watched' && (
+            <div className="space-y-1.5">
+              <label className="block text-xs font-medium text-zinc-400">
+                Rewatch Count
+              </label>
+              <input
+                type="number"
+                min={0}
+                max={500}
+                value={rewatchCount}
+                onChange={(e) =>
+                  setRewatchCount(Math.max(0, Math.min(500, Math.floor(Number(e.target.value) || 0))))
+                }
+                className="w-full h-10 px-3 rounded-xl glass-input font-mono text-sm text-zinc-100 focus:outline-none focus:border-amber-400"
               />
             </div>
           )}

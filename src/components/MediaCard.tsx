@@ -5,9 +5,11 @@ import {
   Check,
   CheckCircle2,
   Info,
+  ListChecks,
   Pencil,
   Play,
   Plus,
+  RotateCcw,
   Sparkles,
   Tag,
   X,
@@ -25,6 +27,8 @@ interface MediaCardProps {
   onUpdateCustomTags: (item: MediaItem, tags: string[]) => Promise<void>;
   onEdit: (item: MediaItem) => void;
   onOpenDetails: (item: MediaItem) => void;
+  onOpenEpisodes: (item: MediaItem) => void;
+  onIncrementRewatch: (item: MediaItem) => Promise<void>;
 }
 
 function pad2(n: number): string {
@@ -110,6 +114,8 @@ export const MediaCard: React.FC<MediaCardProps> = ({
   onUpdateCustomTags,
   onEdit,
   onOpenDetails,
+  onOpenEpisodes,
+  onIncrementRewatch,
 }) => {
   const [editingNote, setEditingNote] = useState(false);
   const [noteDraft, setNoteDraft] = useState(item.memoryNote);
@@ -201,6 +207,16 @@ export const MediaCard: React.FC<MediaCardProps> = ({
     setBusyAction(true);
     try {
       await onMoveBucket(item, target);
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleRewatch = async () => {
+    if (busyAction) return;
+    setBusyAction(true);
+    try {
+      await onIncrementRewatch(item);
     } finally {
       setBusyAction(false);
     }
@@ -298,21 +314,32 @@ export const MediaCard: React.FC<MediaCardProps> = ({
               </p>
             )}
 
-            {item.bucket === 'watched' && (item.watchedOrder !== null || item.completedAt) && (
-              <p className="mt-1.5 flex items-center gap-1.5 text-xs">
-                {item.watchedOrder !== null && (
-                  <span className="font-mono font-semibold text-emerald-400">
-                    #{item.watchedOrder}
-                  </span>
-                )}
-                {item.watchedOrder !== null && item.completedAt && (
-                  <span className="text-zinc-500" aria-hidden="true">·</span>
-                )}
-                {item.completedAt && (
-                  <span className="text-zinc-400">{formatCompletedDate(item.completedAt)}</span>
-                )}
-              </p>
-            )}
+            {item.bucket === 'watched' &&
+              (item.watchedOrder !== null ||
+                item.completedAt ||
+                (item.rewatchCount ?? 0) > 0) && (
+                <p className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs">
+                  {item.watchedOrder !== null && (
+                    <span className="font-mono font-semibold text-emerald-400">
+                      #{item.watchedOrder}
+                    </span>
+                  )}
+                  {item.watchedOrder !== null && item.completedAt && (
+                    <span className="text-zinc-500" aria-hidden="true">·</span>
+                  )}
+                  {item.completedAt && (
+                    <span className="text-zinc-400">{formatCompletedDate(item.completedAt)}</span>
+                  )}
+                  {(item.rewatchCount ?? 0) > 0 && (
+                    <>
+                      <span className="text-zinc-500" aria-hidden="true">·</span>
+                      <span className="font-mono tabular-nums text-amber-300 font-medium">
+                        {item.rewatchCount}x rewatched
+                      </span>
+                    </>
+                  )}
+                </p>
+              )}
           </div>
 
           {/* Bucket-specific primary controls */}
@@ -341,6 +368,16 @@ export const MediaCard: React.FC<MediaCardProps> = ({
                 >
                   <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
                   1 Ep
+                </button>
+                <button
+                  type="button"
+                  disabled={busyAction}
+                  onClick={() => onOpenEpisodes(item)}
+                  aria-label={`Season episodes for ${item.title}`}
+                  className="min-h-[42px] px-3 rounded-xl glass-subtle text-xs font-medium text-zinc-200 hover:text-amber-300 hover:border-amber-400/40 flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                >
+                  <ListChecks className="w-3.5 h-3.5 text-amber-400" />
+                  Episodes
                 </button>
                 <button
                   type="button"
@@ -486,8 +523,34 @@ export const MediaCard: React.FC<MediaCardProps> = ({
             </div>
           )}
 
-          {item.bucket === 'watched' && item.sequelInfo && (
-            <p className="text-xs text-zinc-400 line-clamp-1">{item.sequelInfo}</p>
+          {item.bucket === 'watched' && (
+            <div className="space-y-2">
+              {item.sequelInfo && (
+                <p className="text-xs text-zinc-400 line-clamp-1">{item.sequelInfo}</p>
+              )}
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={busyAction}
+                  onClick={handleRewatch}
+                  className="min-h-[40px] px-3 rounded-xl glass-subtle text-xs font-medium text-zinc-200 hover:text-amber-300 hover:border-amber-400/40 disabled:opacity-60 flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                >
+                  <RotateCcw className="w-3.5 h-3.5 text-amber-400" />
+                  +1 Rewatch
+                </button>
+                {item.mediaType === 'tv' && (
+                  <button
+                    type="button"
+                    disabled={busyAction}
+                    onClick={() => onOpenEpisodes(item)}
+                    className="min-h-[40px] px-3 rounded-xl glass-subtle text-xs font-medium text-zinc-300 hover:text-zinc-100 hover:border-white/25 flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                  >
+                    <ListChecks className="w-3.5 h-3.5 text-zinc-400" />
+                    Episodes
+                  </button>
+                )}
+              </div>
+            </div>
           )}
         </div>
       </div>

@@ -73,7 +73,8 @@ service cloud.firestore {
           'currentEpisode', 'seasonsMap', 'seriesStatus', 'collectionId',
           'collectionName', 'sequelInfo', 'memoryNote', 'sourceTag',
           'watchedOrder', 'completedAt', 'updatedAt', 'hasNewRelease',
-          'customTags', 'nextReleaseDate', 'nextReleaseLabel', 'lastCheckedAt'
+          'customTags', 'nextReleaseDate', 'nextReleaseLabel', 'lastCheckedAt',
+          'rewatchCount', 'lastRewatchedAt'
         ])
         && isValidId(data.id)
         && isValidId(data.ownerId)
@@ -113,7 +114,9 @@ service cloud.firestore {
         && (!('customTags' in data) || isValidCustomTags(data.customTags))
         && (!('nextReleaseDate' in data) || data.nextReleaseDate == null || (data.nextReleaseDate is string && data.nextReleaseDate.size() <= 20))
         && (!('nextReleaseLabel' in data) || data.nextReleaseLabel == null || (data.nextReleaseLabel is string && data.nextReleaseLabel.size() <= 200))
-        && (!('lastCheckedAt' in data) || data.lastCheckedAt == null || data.lastCheckedAt is timestamp);
+        && (!('lastCheckedAt' in data) || data.lastCheckedAt == null || data.lastCheckedAt is timestamp)
+        && (!('rewatchCount' in data) || (data.rewatchCount is int && data.rewatchCount >= 0 && data.rewatchCount <= 500))
+        && (!('lastRewatchedAt' in data) || data.lastRewatchedAt == null || data.lastRewatchedAt is timestamp);
     }
 
     match /media_items/{itemId} {
@@ -132,7 +135,8 @@ service cloud.firestore {
         && isValidMediaItem(incoming())
         && incoming().id == itemId
         && incoming().updatedAt == request.time
-        && (!('lastCheckedAt' in incoming()) || incoming().lastCheckedAt == null || incoming().lastCheckedAt == request.time);
+        && (!('lastCheckedAt' in incoming()) || incoming().lastCheckedAt == null || incoming().lastCheckedAt == request.time)
+        && (!('lastRewatchedAt' in incoming()) || incoming().lastRewatchedAt == null || incoming().lastRewatchedAt == request.time);
 
       // Action-based update with strict immutability and validation blueprint
       allow update: if isVerifiedUser()
@@ -162,6 +166,13 @@ service cloud.firestore {
             ])
             && (!('lastCheckedAt' in incoming().diff(existing()).affectedKeys()) || incoming().lastCheckedAt == request.time)
           )
+          // Action: One-tap rewatch increment inside Watched
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['rewatchCount', 'lastRewatchedAt', 'updatedAt'])
+            && existing().bucket == 'watched'
+            && incoming().rewatchCount == existing().get('rewatchCount', 0) + 1
+            && incoming().lastRewatchedAt == request.time
+          )
           // Action: Edit modal or JSON backup merge
           || incoming().diff(existing()).affectedKeys().hasOnly([
             'category', 'title', 'posterPath', 'releaseYear', 'bucket',
@@ -169,7 +180,7 @@ service cloud.firestore {
             'collectionId', 'collectionName', 'sequelInfo', 'memoryNote',
             'sourceTag', 'watchedOrder', 'completedAt', 'hasNewRelease',
             'customTags', 'nextReleaseDate', 'nextReleaseLabel', 'lastCheckedAt',
-            'updatedAt'
+            'rewatchCount', 'lastRewatchedAt', 'updatedAt'
           ])
         );
 

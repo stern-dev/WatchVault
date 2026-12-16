@@ -20,6 +20,7 @@ import {
 } from '../types/media';
 import { MaasaiBeadDivider } from './KenyanMotifs';
 import { PosterImage } from './PosterImage';
+import { SeasonEpisodeChecklist } from './SeasonEpisodeChecklist';
 
 interface TitleDetailsModalProps {
   item: MediaItem | null;
@@ -27,6 +28,11 @@ interface TitleDetailsModalProps {
   isOnline: boolean;
   onClose: () => void;
   onQuickAddSequel: (part: TMDBCollectionPart) => Promise<void>;
+  onSelectEpisode?: (
+    item: MediaItem,
+    seasonNumber: number,
+    episodeNumber: number
+  ) => Promise<void>;
 }
 
 const BUCKET_LABELS: Record<MediaBucket, string> = {
@@ -68,6 +74,7 @@ export const TitleDetailsModal: React.FC<TitleDetailsModalProps> = ({
   isOnline,
   onClose,
   onQuickAddSequel,
+  onSelectEpisode,
 }) => {
   const [details, setDetails] = useState<TMDBRichDetails | null>(null);
   const [loading, setLoading] = useState(false);
@@ -375,7 +382,20 @@ export const TitleDetailsModal: React.FC<TitleDetailsModalProps> = ({
             </section>
           )}
 
-          {/* 4. Franchise Collection Explorer (Movies) */}
+          {/* 4. Season Episode Checklist (TV & Animation) */}
+          {item.mediaType === 'tv' && onSelectEpisode && (
+            <section className="pt-4 border-t border-white/[0.08]">
+              <SeasonEpisodeChecklist
+                item={item}
+                isOnline={isOnline}
+                onSelectEpisode={(seasonNum, episodeNum) =>
+                  onSelectEpisode(item, seasonNum, episodeNum)
+                }
+              />
+            </section>
+          )}
+
+          {/* 5. Franchise Collection Explorer (Movies) */}
           {details && details.collectionParts.length > 1 && (
             <section className="space-y-3 pt-4 border-t border-white/[0.08]">
               <div className="flex items-center justify-between gap-2">

@@ -132,6 +132,15 @@
           "type": "string",
           "format": "date-time",
           "description": "Optional Firestore timestamp of the last TMDB release-date check, or null"
+        },
+        "rewatchCount": {
+          "type": "integer",
+          "description": "Optional count of completed rewatches (0-500)"
+        },
+        "lastRewatchedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Optional Firestore timestamp of the most recent rewatch, or null"
         }
       },
       "required": [

@@ -36,6 +36,8 @@ export interface MediaItem {
   nextReleaseDate?: string | null;
   nextReleaseLabel?: string | null;
   lastCheckedAt?: number | null;
+  rewatchCount?: number;
+  lastRewatchedAt?: number | null;
 }
 
 export interface TMDBSearchResult {
@@ -117,6 +119,20 @@ export interface TMDBRichDetails {
   cast: TMDBCastMember[];
   collectionName: string | null;
   collectionParts: TMDBCollectionPart[];
+}
+
+export interface TMDBEpisodeEntry {
+  episodeNumber: number;
+  name: string;
+  runtime: number | null;
+  airDate: string;
+}
+
+export interface TMDBSeasonEpisodes {
+  seasonNumber: number;
+  name: string;
+  airDate: string;
+  episodes: TMDBEpisodeEntry[];
 }
 
 export type UpNextSortMode = 'newest' | 'oldest' | 'title_asc' | 'release_year';
