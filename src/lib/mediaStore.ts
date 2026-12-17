@@ -2,6 +2,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDocs,
   increment,
   limit,
   onSnapshot,
@@ -92,12 +93,68 @@ export function loadOfflineSnapshot(uid?: string | null): MediaItem[] {
   }
 }
 
-export function saveOfflineSnapshot(uid: string, items: MediaItem[]): void {
+let pendingSnapshotId: number | null = null;
+
+export function cancelPendingOfflineSnapshot(): void {
+  const win = typeof window !== 'undefined' ? window : null;
+  if (!win || pendingSnapshotId === null) return;
+  if ('cancelIdleCallback' in win) {
+    (win as Window & { cancelIdleCallback: (id: number) => void }).cancelIdleCallback(pendingSnapshotId);
+  } else {
+    clearTimeout(pendingSnapshotId);
+  }
+  pendingSnapshotId = null;
+}
+
+export function clearAllLocalWatchVaultData(uid?: string | null): void {
+  cancelPendingOfflineSnapshot();
   try {
-    localStorage.setItem(LAST_UID_KEY, uid);
-    localStorage.setItem(`${SNAPSHOT_KEY_PREFIX}${uid}`, JSON.stringify(items));
+    const keysToRemove = [
+      'watchvault_pin_token',
+      'watchvault_source_tags',
+      'watchvault_custom_tags',
+      'watchvault_upnext_sort',
+      LAST_UID_KEY,
+    ];
+    if (uid) {
+      keysToRemove.push(`${SNAPSHOT_KEY_PREFIX}${uid}`);
+    }
+    for (let i = localStorage.length - 1; i >= 0; i -= 1) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(SNAPSHOT_KEY_PREFIX)) {
+        keysToRemove.push(k);
+      }
+    }
+    for (const key of new Set(keysToRemove)) {
+      localStorage.removeItem(key);
+    }
   } catch {
-    // Ignore storage quota errors
+    // Ignore storage access errors
+  }
+}
+
+export function saveOfflineSnapshot(uid: string, items: MediaItem[]): void {
+  const win = typeof window !== 'undefined' ? window : null;
+  if (!win) return;
+
+  const commit = () => {
+    pendingSnapshotId = null;
+    try {
+      localStorage.setItem(LAST_UID_KEY, uid);
+      localStorage.setItem(`${SNAPSHOT_KEY_PREFIX}${uid}`, JSON.stringify(items));
+    } catch {
+      // Ignore storage quota errors
+    }
+  };
+
+  cancelPendingOfflineSnapshot();
+
+  if ('requestIdleCallback' in win) {
+    pendingSnapshotId = (
+      win as Window & { requestIdleCallback: (cb: () => void, opts?: { timeout: number }) => number }
+    ).requestIdleCallback(commit, { timeout: 1200 });
+  } else {
+    pendingSnapshotId = setTimeout(commit, 60) as unknown as number;
   }
 }
 
@@ -424,6 +481,46 @@ export async function removeMediaItem(itemId: string): Promise<void> {
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `${MEDIA_COLLECTION}/${itemId}`);
   }
+}
+
+export async function deleteAllUserMediaItems(uid: string): Promise<number> {
+  let deletedCount = 0;
+
+  while (true) {
+    let snapshot;
+    try {
+      const q = query(
+        collection(db, MEDIA_COLLECTION),
+        where('ownerId', '==', uid),
+        limit(400)
+      );
+      snapshot = await getDocs(q);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.LIST, MEDIA_COLLECTION);
+    }
+
+    if (!snapshot || snapshot.empty) {
+      break;
+    }
+
+    const batch = writeBatch(db);
+    for (const docSnap of snapshot.docs) {
+      batch.delete(docSnap.ref);
+    }
+
+    try {
+      await batch.commit();
+      deletedCount += snapshot.size;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, MEDIA_COLLECTION);
+    }
+
+    if (snapshot.size < 400) {
+      break;
+    }
+  }
+
+  return deletedCount;
 }
 
 export async function importBackupMediaItems(

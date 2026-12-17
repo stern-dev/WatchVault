@@ -104,7 +104,7 @@ function formatUpcomingRelease(
   return { formattedDate, countdown, isTodayOrPast: diffDays <= 0 };
 }
 
-export const MediaCard: React.FC<MediaCardProps> = ({
+export const MediaCard: React.FC<MediaCardProps> = React.memo(({
   item,
   availableCustomTags,
   onIncrementEpisode,
@@ -231,7 +231,7 @@ export const MediaCard: React.FC<MediaCardProps> = ({
 
   return (
     <article
-      className={`glass-panel rounded-2xl transition-all duration-150 p-3.5 sm:p-4 flex flex-col justify-between gap-3 ${
+      className={`glass-panel card-perf rounded-2xl transition-all duration-150 p-3.5 sm:p-4 flex flex-col justify-between gap-3 ${
         item.bucket === 'waiting' && item.hasNewRelease
           ? '!border-amber-400/55 shadow-[0_0_28px_-10px_rgba(245,158,11,0.38)]'
           : 'hover:border-white/[0.16]'
@@ -683,4 +683,4 @@ export const MediaCard: React.FC<MediaCardProps> = ({
       </div>
     </article>
   );
-};
+});

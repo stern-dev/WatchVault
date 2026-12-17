@@ -10,7 +10,7 @@ interface PosterImageProps {
   className?: string;
 }
 
-export const PosterImage: React.FC<PosterImageProps> = ({
+export const PosterImage: React.FC<PosterImageProps> = React.memo(({
   posterPath,
   title,
   category,
@@ -40,8 +40,9 @@ export const PosterImage: React.FC<PosterImageProps> = ({
       alt={`${title} poster`}
       referrerPolicy="no-referrer"
       loading="lazy"
+      decoding="async"
       onError={() => setFailed(true)}
       className={`${className} shrink-0 rounded-xl object-cover bg-[#101014] border border-white/[0.1] shadow-md`}
     />
   );
-};
+});

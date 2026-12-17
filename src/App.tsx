@@ -1,9 +1,16 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged, signOut, User } from 'firebase/auth';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  deleteUser,
+  onAuthStateChanged,
+  reauthenticateWithPopup,
+  signOut,
+  User,
+} from 'firebase/auth';
 import {
   ArrowUpDown,
   BarChart3,
   CheckCircle2,
+  ChevronDown,
   Clock,
   Dices,
   Film,
@@ -16,23 +23,19 @@ import {
   Tag,
   X,
 } from 'lucide-react';
-import { EpisodeChecklistModal } from './components/EpisodeChecklistModal';
-import { GoogleAuthGate } from './components/GoogleAuthGate';
 import { MediaCard } from './components/MediaCard';
-import { MediaFormDraft, MediaFormModal } from './components/MediaFormModal';
+import type { MediaFormDraft } from './components/MediaFormModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
-import { PIN_STORAGE_KEY, PinLockScreen } from './components/PinLockScreen';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { SearchHeader } from './components/SearchHeader';
-import { SettingsDrawer } from './components/SettingsDrawer';
-import { TitleDetailsModal } from './components/TitleDetailsModal';
-import { TonightsPickModal } from './components/TonightsPickModal';
-import { ViewingStatsModal } from './components/ViewingStatsModal';
 import { KenyanBackdrop, MaasaiBeadDivider } from './components/KenyanMotifs';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
-import { auth } from './lib/firebase';
+import { auth, googleProvider } from './lib/firebase';
 import {
+  cancelPendingOfflineSnapshot,
+  clearAllLocalWatchVaultData,
   createMediaItem,
+  deleteAllUserMediaItems,
   importBackupMediaItems,
   incrementItemRewatch,
   loadOfflineSnapshot,
@@ -59,10 +62,37 @@ import {
   UpNextSortMode,
 } from './types/media';
 
+const EpisodeChecklistModal = lazy(() =>
+  import('./components/EpisodeChecklistModal').then((m) => ({ default: m.EpisodeChecklistModal }))
+);
+const GoogleAuthGate = lazy(() =>
+  import('./components/GoogleAuthGate').then((m) => ({ default: m.GoogleAuthGate }))
+);
+const MediaFormModal = lazy(() =>
+  import('./components/MediaFormModal').then((m) => ({ default: m.MediaFormModal }))
+);
+const PinLockScreen = lazy(() =>
+  import('./components/PinLockScreen').then((m) => ({ default: m.PinLockScreen }))
+);
+const SettingsDrawer = lazy(() =>
+  import('./components/SettingsDrawer').then((m) => ({ default: m.SettingsDrawer }))
+);
+const TitleDetailsModal = lazy(() =>
+  import('./components/TitleDetailsModal').then((m) => ({ default: m.TitleDetailsModal }))
+);
+const TonightsPickModal = lazy(() =>
+  import('./components/TonightsPickModal').then((m) => ({ default: m.TonightsPickModal }))
+);
+const ViewingStatsModal = lazy(() =>
+  import('./components/ViewingStatsModal').then((m) => ({ default: m.ViewingStatsModal }))
+);
+
+const PIN_STORAGE_KEY = 'watchvault_pin_token';
 const SOURCE_TAGS_KEY = 'watchvault_source_tags';
 const CUSTOM_TAGS_KEY = 'watchvault_custom_tags';
 const UP_NEXT_SORT_KEY = 'watchvault_upnext_sort';
 const WAITING_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const PAGE_SIZE = 24;
 
 const UP_NEXT_SORTS: Array<{ id: UpNextSortMode; label: string }> = [
   { id: 'newest', label: 'Recently Added' },
@@ -167,6 +197,11 @@ export default function App() {
     return 'newest';
   });
   const [watchedQuery, setWatchedQuery] = useState('');
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+
+  useEffect(() => {
+    setVisibleCount(PAGE_SIZE);
+  }, [activeTab, selectedFilterTags, upNextCategory, upNextSourceTag, upNextSort, watchedQuery]);
 
   // Modals, drawers, and feedback
   const [formDraft, setFormDraft] = useState<MediaFormDraft | null>(null);
@@ -290,10 +325,14 @@ export default function App() {
     return unsub;
   }, []);
 
+  const mediaUnsubRef = useRef<(() => void) | null>(null);
+  const [listenerNonce, setListenerNonce] = useState(0);
+
   // Subscribe to Firestore media_items when authenticated
   useEffect(() => {
     if (!authReady) return;
     if (!user) {
+      mediaUnsubRef.current = null;
       setLoadingLibrary(false);
       return;
     }
@@ -311,9 +350,15 @@ export default function App() {
         setFirestoreError(err.message);
       }
     );
+    mediaUnsubRef.current = unsub;
 
-    return unsub;
-  }, [authReady, user]);
+    return () => {
+      unsub();
+      if (mediaUnsubRef.current === unsub) {
+        mediaUnsubRef.current = null;
+      }
+    };
+  }, [authReady, user, listenerNonce]);
 
   const showToast = useCallback((next: Omit<PromptToast, 'id'>, durationMs = 6000) => {
     const id = String(Date.now());
@@ -334,6 +379,9 @@ export default function App() {
     }
     return max;
   }, [items]);
+
+  const maxWatchedOrderRef = useRef(0);
+  maxWatchedOrderRef.current = maxWatchedOrder;
 
   const counts = useMemo(() => {
     const c: Record<MediaBucket, number> = {
@@ -506,6 +554,92 @@ export default function App() {
     await signOut(auth);
   };
 
+  const handleDeleteAccount = async (onStep?: (stepLabel: string) => void) => {
+    const currentUser = auth.currentUser;
+    if (!currentUser) {
+      throw new Error('No signed-in account found.');
+    }
+    if (!navigator.onLine || !isOnline) {
+      throw new Error('Connect to the internet to delete your cloud library and account.');
+    }
+
+    const runReauth = async () => {
+      onStep?.('Verifying Google session...');
+      try {
+        await reauthenticateWithPopup(currentUser, googleProvider);
+      } catch (err: any) {
+        const code = String(err?.code || '');
+        if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+          throw new Error(
+            'Google verification was canceled. Your account and library were not deleted.'
+          );
+        }
+        if (code === 'auth/user-mismatch') {
+          throw new Error(
+            `Please verify with the same Google account (${
+              currentUser.email || 'currently signed in'
+            }).`
+          );
+        }
+        throw new Error(err?.message || 'Google re-authentication failed.');
+      }
+    };
+
+    const lastSignInMs = currentUser.metadata?.lastSignInTime
+      ? Date.parse(currentUser.metadata.lastSignInTime)
+      : 0;
+    const needsFreshReauth =
+      !lastSignInMs || Number.isNaN(lastSignInMs) || Date.now() - lastSignInMs > 2 * 60 * 1000;
+
+    if (needsFreshReauth) {
+      await runReauth();
+    }
+
+    mediaUnsubRef.current?.();
+    mediaUnsubRef.current = null;
+    cancelPendingOfflineSnapshot();
+
+    try {
+      onStep?.('Deleting cloud library...');
+      await deleteAllUserMediaItems(currentUser.uid);
+
+      onStep?.('Removing account...');
+      try {
+        await deleteUser(currentUser);
+      } catch (err: any) {
+        if (err?.code === 'auth/requires-recent-login') {
+          await runReauth();
+          await deleteUser(currentUser);
+        } else {
+          throw err;
+        }
+      }
+    } catch (err) {
+      if (auth.currentUser) {
+        setListenerNonce((n) => n + 1);
+      }
+      throw err;
+    }
+
+    clearAllLocalWatchVaultData(currentUser.uid);
+    setItems([]);
+    setSourceTags([...DEFAULT_SOURCE_TAGS]);
+    setCustomTagPresets([...DEFAULT_CUSTOM_TAGS]);
+    setUpNextSort('newest');
+    setSelectedFilterTags([]);
+    setUpNextCategory('All');
+    setUpNextSourceTag('All');
+    setWatchedQuery('');
+    setFormDraft(null);
+    setDetailsItem(null);
+    setChecklistItem(null);
+    setTonightsPick(null);
+    setStatsOpen(false);
+    setSettingsOpen(false);
+    setToast(null);
+    setPinUnlocked(false);
+  };
+
   // Search selection -> open Add or Edit Modal
   const handleSelectSearchResult = async (
     result: TMDBSearchResult,
@@ -602,7 +736,7 @@ export default function App() {
     }
   };
 
-  const handleOpenEditModal = (item: MediaItem) => {
+  const handleOpenEditModal = useCallback((item: MediaItem) => {
     setFormDraft({
       mode: 'edit',
       existingItem: item,
@@ -625,7 +759,15 @@ export default function App() {
       customTags: item.customTags || [],
       rewatchCount: item.rewatchCount ?? 0,
     });
-  };
+  }, []);
+
+  const handleOpenDetails = useCallback((selected: MediaItem) => {
+    setDetailsItem(selected);
+  }, []);
+
+  const handleOpenEpisodes = useCallback((selected: MediaItem) => {
+    setChecklistItem(selected);
+  }, []);
 
   const registerNewCustomTags = useCallback(
     (tags: string[]) => {
@@ -690,89 +832,44 @@ export default function App() {
   };
 
   // +1 Ep handler with automatic season rollover & end-of-season prompt
-  const handleIncrementEpisode = async (item: MediaItem) => {
-    const sortedSeasons = [...(item.seasonsMap || [])].sort(
-      (a, b) => a.seasonNumber - b.seasonNumber
-    );
-    const currSeasonEntry = sortedSeasons.find(
-      (s) => s.seasonNumber === item.currentSeason
-    );
-    const nextEp = item.currentEpisode + 1;
-
-    if (currSeasonEntry && currSeasonEntry.episodeCount > 0 && nextEp > currSeasonEntry.episodeCount) {
-      const nextSeasonEntry = sortedSeasons.find(
-        (s) => s.seasonNumber > item.currentSeason && s.episodeCount > 0
+  const handleIncrementEpisode = useCallback(
+    async (item: MediaItem) => {
+      const sortedSeasons = [...(item.seasonsMap || [])].sort(
+        (a, b) => a.seasonNumber - b.seasonNumber
       );
-      if (nextSeasonEntry) {
-        await updateItemProgress(item.id, nextSeasonEntry.seasonNumber, 1);
-        showToast({
-          message: `Rolled over to ${item.title} S${String(
-            nextSeasonEntry.seasonNumber
-          ).padStart(2, '0')} E01`,
-        });
-        return;
-      }
-
-      // Final episode of latest available season reached!
-      await updateItemProgress(item.id, item.currentSeason, currSeasonEntry.episodeCount);
-      const isReturning =
-        item.seriesStatus === 'Returning Series' || item.seriesStatus === 'In Production';
-
-      if (isReturning) {
-        showToast(
-          {
-            message: 'Caught up! Move to Waiting for Next Season?',
-            actionLabel: 'Move to Waiting',
-            onAction: async () => {
-              await moveItemToBucket(item, 'waiting', maxWatchedOrder + 1, {
-                currentSeason: item.currentSeason,
-                currentEpisode: currSeasonEntry.episodeCount,
-                hasNewRelease: false,
-              });
-              setToast(null);
-            },
-          },
-          10000
-        );
-      } else {
-        showToast(
-          {
-            message: 'Series finished! Move to Watched?',
-            actionLabel: 'Move to Watched',
-            onAction: async () => {
-              await moveItemToBucket(item, 'watched', maxWatchedOrder + 1, {
-                currentSeason: item.currentSeason,
-                currentEpisode: currSeasonEntry.episodeCount,
-              });
-              setToast(null);
-            },
-          },
-          10000
-        );
-      }
-      return;
-    }
-
-    // Normal increment within current season
-    await updateItemProgress(item.id, item.currentSeason, nextEp);
-
-    // Also check if this increment just hit the exact final episode of the entire available series
-    if (currSeasonEntry && currSeasonEntry.episodeCount > 0 && nextEp === currSeasonEntry.episodeCount) {
-      const hasLaterSeason = sortedSeasons.some(
-        (s) => s.seasonNumber > item.currentSeason && s.episodeCount > 0
+      const currSeasonEntry = sortedSeasons.find(
+        (s) => s.seasonNumber === item.currentSeason
       );
-      if (!hasLaterSeason) {
+      const nextEp = item.currentEpisode + 1;
+
+      if (currSeasonEntry && currSeasonEntry.episodeCount > 0 && nextEp > currSeasonEntry.episodeCount) {
+        const nextSeasonEntry = sortedSeasons.find(
+          (s) => s.seasonNumber > item.currentSeason && s.episodeCount > 0
+        );
+        if (nextSeasonEntry) {
+          await updateItemProgress(item.id, nextSeasonEntry.seasonNumber, 1);
+          showToast({
+            message: `Rolled over to ${item.title} S${String(
+              nextSeasonEntry.seasonNumber
+            ).padStart(2, '0')} E01`,
+          });
+          return;
+        }
+
+        // Final episode of latest available season reached!
+        await updateItemProgress(item.id, item.currentSeason, currSeasonEntry.episodeCount);
         const isReturning =
           item.seriesStatus === 'Returning Series' || item.seriesStatus === 'In Production';
+
         if (isReturning) {
           showToast(
             {
               message: 'Caught up! Move to Waiting for Next Season?',
               actionLabel: 'Move to Waiting',
               onAction: async () => {
-                await moveItemToBucket(item, 'waiting', maxWatchedOrder + 1, {
+                await moveItemToBucket(item, 'waiting', maxWatchedOrderRef.current + 1, {
                   currentSeason: item.currentSeason,
-                  currentEpisode: nextEp,
+                  currentEpisode: currSeasonEntry.episodeCount,
                   hasNewRelease: false,
                 });
                 setToast(null);
@@ -786,9 +883,9 @@ export default function App() {
               message: 'Series finished! Move to Watched?',
               actionLabel: 'Move to Watched',
               onAction: async () => {
-                await moveItemToBucket(item, 'watched', maxWatchedOrder + 1, {
+                await moveItemToBucket(item, 'watched', maxWatchedOrderRef.current + 1, {
                   currentSeason: item.currentSeason,
-                  currentEpisode: nextEp,
+                  currentEpisode: currSeasonEntry.episodeCount,
                 });
                 setToast(null);
               },
@@ -796,13 +893,61 @@ export default function App() {
             10000
           );
         }
+        return;
       }
-    }
-  };
 
-  const handleUpdateMovieProgress = async (item: MediaItem, percent: number) => {
+      // Normal increment within current season
+      await updateItemProgress(item.id, item.currentSeason, nextEp);
+
+      // Also check if this increment just hit the exact final episode of the entire available series
+      if (currSeasonEntry && currSeasonEntry.episodeCount > 0 && nextEp === currSeasonEntry.episodeCount) {
+        const hasLaterSeason = sortedSeasons.some(
+          (s) => s.seasonNumber > item.currentSeason && s.episodeCount > 0
+        );
+        if (!hasLaterSeason) {
+          const isReturning =
+            item.seriesStatus === 'Returning Series' || item.seriesStatus === 'In Production';
+          if (isReturning) {
+            showToast(
+              {
+                message: 'Caught up! Move to Waiting for Next Season?',
+                actionLabel: 'Move to Waiting',
+                onAction: async () => {
+                  await moveItemToBucket(item, 'waiting', maxWatchedOrderRef.current + 1, {
+                    currentSeason: item.currentSeason,
+                    currentEpisode: nextEp,
+                    hasNewRelease: false,
+                  });
+                  setToast(null);
+                },
+              },
+              10000
+            );
+          } else {
+            showToast(
+              {
+                message: 'Series finished! Move to Watched?',
+                actionLabel: 'Move to Watched',
+                onAction: async () => {
+                  await moveItemToBucket(item, 'watched', maxWatchedOrderRef.current + 1, {
+                    currentSeason: item.currentSeason,
+                    currentEpisode: nextEp,
+                  });
+                  setToast(null);
+                },
+              },
+              10000
+            );
+          }
+        }
+      }
+    },
+    [showToast]
+  );
+
+  const handleUpdateMovieProgress = useCallback(async (item: MediaItem, percent: number) => {
     await updateItemProgress(item.id, item.currentSeason, percent);
-  };
+  }, []);
 
   const handleSelectEpisode = async (
     item: MediaItem,
@@ -834,7 +979,7 @@ export default function App() {
             message: 'Caught up! Move to Waiting for Next Season?',
             actionLabel: 'Move to Waiting',
             onAction: async () => {
-              await moveItemToBucket(item, 'waiting', maxWatchedOrder + 1, {
+              await moveItemToBucket(item, 'waiting', maxWatchedOrderRef.current + 1, {
                 currentSeason: seasonNumber,
                 currentEpisode: episodeNumber,
                 hasNewRelease: false,
@@ -851,7 +996,7 @@ export default function App() {
             message: 'Series finished! Move to Watched?',
             actionLabel: 'Move to Watched',
             onAction: async () => {
-              await moveItemToBucket(item, 'watched', maxWatchedOrder + 1, {
+              await moveItemToBucket(item, 'watched', maxWatchedOrderRef.current + 1, {
                 currentSeason: seasonNumber,
                 currentEpisode: episodeNumber,
               });
@@ -865,31 +1010,41 @@ export default function App() {
     }
   };
 
-  const handleIncrementRewatch = async (item: MediaItem) => {
-    await incrementItemRewatch(item.id);
-    const nextCount = (item.rewatchCount ?? 0) + 1;
-    showToast({
-      message: `Logged rewatch #${nextCount} for "${item.title}".`,
-    });
-  };
+  const handleIncrementRewatch = useCallback(
+    async (item: MediaItem) => {
+      await incrementItemRewatch(item.id);
+      const nextCount = (item.rewatchCount ?? 0) + 1;
+      showToast({
+        message: `Logged rewatch #${nextCount} for "${item.title}".`,
+      });
+    },
+    [showToast]
+  );
 
-  const handleMoveBucket = async (item: MediaItem, targetBucket: MediaBucket) => {
-    await moveItemToBucket(item, targetBucket, maxWatchedOrder + 1, {
-      hasNewRelease: false,
-    });
-    if (targetBucket === 'watched') {
-      showToast({ message: `Marked "${item.title}" as Watched (#${maxWatchedOrder + 1}).` });
-    }
-  };
+  const handleMoveBucket = useCallback(
+    async (item: MediaItem, targetBucket: MediaBucket) => {
+      const nextOrder = maxWatchedOrderRef.current + 1;
+      await moveItemToBucket(item, targetBucket, nextOrder, {
+        hasNewRelease: false,
+      });
+      if (targetBucket === 'watched') {
+        showToast({ message: `Marked "${item.title}" as Watched (#${nextOrder}).` });
+      }
+    },
+    [showToast]
+  );
 
-  const handleSaveNote = async (item: MediaItem, note: string) => {
+  const handleSaveNote = useCallback(async (item: MediaItem, note: string) => {
     await updateItemMemoryNote(item.id, note);
-  };
+  }, []);
 
-  const handleUpdateCardCustomTags = async (item: MediaItem, tags: string[]) => {
-    registerNewCustomTags(tags);
-    await updateItemCustomTags(item.id, tags);
-  };
+  const handleUpdateCardCustomTags = useCallback(
+    async (item: MediaItem, tags: string[]) => {
+      registerNewCustomTags(tags);
+      await updateItemCustomTags(item.id, tags);
+    },
+    [registerNewCustomTags]
+  );
 
   const handleQuickAddSequel = async (part: TMDBCollectionPart) => {
     if (!user) return;
@@ -1092,25 +1247,35 @@ export default function App() {
     );
   }
 
+  const gateFallback = (
+    <div className="relative min-h-screen bg-[#070709] flex items-center justify-center">
+      <KenyanBackdrop />
+      <Loader2 className="relative z-10 w-6 h-6 text-amber-400 animate-spin" />
+    </div>
+  );
+
   // Gate 2: PIN Lock Screen
   if (!pinUnlocked) {
-    return <PinLockScreen onUnlock={() => setPinUnlocked(true)} />;
+    return (
+      <Suspense fallback={gateFallback}>
+        <PinLockScreen onUnlock={() => setPinUnlocked(true)} />
+      </Suspense>
+    );
   }
 
   // Gate 3: Firebase Auth readiness
   if (!authReady) {
-    return (
-      <div className="relative min-h-screen bg-[#070709] flex items-center justify-center">
-        <KenyanBackdrop />
-        <Loader2 className="relative z-10 w-6 h-6 text-amber-400 animate-spin" />
-      </div>
-    );
+    return gateFallback;
   }
 
   // Allow offline browsing of cached Watched / library if signed-in user isn't online
   const canBrowseOfflineCache = !user && !isOnline && items.length > 0;
   if (!user && !canBrowseOfflineCache) {
-    return <GoogleAuthGate onLockApp={handleLockApp} />;
+    return (
+      <Suspense fallback={gateFallback}>
+        <GoogleAuthGate onLockApp={handleLockApp} />
+      </Suspense>
+    );
   }
 
   const currentList =
@@ -1121,6 +1286,8 @@ export default function App() {
       : activeTab === 'up_next'
       ? upNextItems
       : watchedItems;
+  const visibleList = currentList.slice(0, visibleCount);
+  const remainingCount = Math.max(0, currentList.length - visibleList.length);
 
   return (
     <div className="relative min-h-screen bg-[#070709] text-zinc-100 pb-24 md:pb-10">
@@ -1444,23 +1611,40 @@ export default function App() {
               )}
             </div>
           ) : (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              {currentList.map((item) => (
-                <MediaCard
-                  key={item.id}
-                  item={item}
-                  availableCustomTags={allCustomTags}
-                  onIncrementEpisode={handleIncrementEpisode}
-                  onUpdateMovieProgress={handleUpdateMovieProgress}
-                  onMoveBucket={handleMoveBucket}
-                  onSaveNote={handleSaveNote}
-                  onUpdateCustomTags={handleUpdateCardCustomTags}
-                  onEdit={handleOpenEditModal}
-                  onOpenDetails={(selected) => setDetailsItem(selected)}
-                  onOpenEpisodes={(selected) => setChecklistItem(selected)}
-                  onIncrementRewatch={handleIncrementRewatch}
-                />
-              ))}
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {visibleList.map((item) => (
+                  <MediaCard
+                    key={item.id}
+                    item={item}
+                    availableCustomTags={allCustomTags}
+                    onIncrementEpisode={handleIncrementEpisode}
+                    onUpdateMovieProgress={handleUpdateMovieProgress}
+                    onMoveBucket={handleMoveBucket}
+                    onSaveNote={handleSaveNote}
+                    onUpdateCustomTags={handleUpdateCardCustomTags}
+                    onEdit={handleOpenEditModal}
+                    onOpenDetails={handleOpenDetails}
+                    onOpenEpisodes={handleOpenEpisodes}
+                    onIncrementRewatch={handleIncrementRewatch}
+                  />
+                ))}
+              </div>
+              {remainingCount > 0 && (
+                <div className="flex justify-center pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setVisibleCount((prev) => prev + PAGE_SIZE)}
+                    className="min-h-[44px] px-5 rounded-xl glass-subtle text-xs font-semibold text-zinc-200 hover:text-amber-300 hover:border-amber-400/40 flex items-center gap-2 transition-colors whitespace-nowrap"
+                  >
+                    <ChevronDown className="w-4 h-4 text-amber-400" />
+                    <span>Load More</span>
+                    <span className="font-mono tabular-nums text-zinc-400">
+                      · {remainingCount} remaining
+                    </span>
+                  </button>
+                </div>
+              )}
             </div>
           )}
           </div>
@@ -1528,85 +1712,89 @@ export default function App() {
 
       <OfflineIndicator />
 
-      {formDraft && (
-        <MediaFormModal
-          draft={formDraft}
-          sourceTags={sourceTags}
-          availableCustomTags={allCustomTags}
-          onClose={() => setFormDraft(null)}
-          onSubmit={handleSubmitForm}
-          onDelete={handleDeleteItem}
-        />
-      )}
+      <Suspense fallback={null}>
+        {formDraft && (
+          <MediaFormModal
+            draft={formDraft}
+            sourceTags={sourceTags}
+            availableCustomTags={allCustomTags}
+            onClose={() => setFormDraft(null)}
+            onSubmit={handleSubmitForm}
+            onDelete={handleDeleteItem}
+          />
+        )}
 
-      <SettingsDrawer
-        open={settingsOpen}
-        userEmail={user?.email ?? null}
-        items={items}
-        sourceTags={sourceTags}
-        customTags={customTagPresets}
-        onClose={() => setSettingsOpen(false)}
-        onUpdateSourceTags={handleUpdateSourceTags}
-        onUpdateCustomTags={handleUpdateCustomTagPresets}
-        onImportBackup={async (rawItems) => {
-          if (!user) return { imported: 0, skipped: rawItems.length };
-          return importBackupMediaItems(user.uid, rawItems, items);
-        }}
-        onLockApp={handleLockApp}
-        onSignOut={handleSignOut}
-      />
+        {settingsOpen && (
+          <SettingsDrawer
+            open={settingsOpen}
+            isOnline={isOnline}
+            userEmail={user?.email ?? null}
+            items={items}
+            sourceTags={sourceTags}
+            customTags={customTagPresets}
+            onClose={() => setSettingsOpen(false)}
+            onUpdateSourceTags={handleUpdateSourceTags}
+            onUpdateCustomTags={handleUpdateCustomTagPresets}
+            onImportBackup={async (rawItems) => {
+              if (!user) return { imported: 0, skipped: rawItems.length };
+              return importBackupMediaItems(user.uid, rawItems, items);
+            }}
+            onLockApp={handleLockApp}
+            onSignOut={handleSignOut}
+            onDeleteAccount={handleDeleteAccount}
+          />
+        )}
 
-      <ViewingStatsModal
-        open={statsOpen}
-        items={items}
-        onClose={() => setStatsOpen(false)}
-        onSelectTagFilter={(tag) => setSelectedFilterTags([tag])}
-        onSelectSourceFilter={(source) => {
-          setActiveTab('up_next');
-          setUpNextSourceTag(source);
-        }}
-      />
+        {statsOpen && (
+          <ViewingStatsModal
+            open={statsOpen}
+            items={items}
+            onClose={() => setStatsOpen(false)}
+            onSelectTagFilter={(tag) => setSelectedFilterTags([tag])}
+            onSelectSourceFilter={(source) => {
+              setActiveTab('up_next');
+              setUpNextSourceTag(source);
+            }}
+          />
+        )}
 
-      <TitleDetailsModal
-        item={
-          detailsItem
-            ? items.find((i) => i.id === detailsItem.id) ?? detailsItem
-            : null
-        }
-        existingItems={items}
-        isOnline={isOnline}
-        onClose={() => setDetailsItem(null)}
-        onQuickAddSequel={handleQuickAddSequel}
-        onSelectEpisode={handleSelectEpisode}
-      />
+        {detailsItem && (
+          <TitleDetailsModal
+            item={items.find((i) => i.id === detailsItem.id) ?? detailsItem}
+            existingItems={items}
+            isOnline={isOnline}
+            onClose={() => setDetailsItem(null)}
+            onQuickAddSequel={handleQuickAddSequel}
+            onSelectEpisode={handleSelectEpisode}
+          />
+        )}
 
-      <EpisodeChecklistModal
-        item={
-          checklistItem
-            ? items.find((i) => i.id === checklistItem.id) ?? checklistItem
-            : null
-        }
-        isOnline={isOnline}
-        onClose={() => setChecklistItem(null)}
-        onSelectEpisode={handleSelectEpisode}
-      />
+        {checklistItem && (
+          <EpisodeChecklistModal
+            item={items.find((i) => i.id === checklistItem.id) ?? checklistItem}
+            isOnline={isOnline}
+            onClose={() => setChecklistItem(null)}
+            onSelectEpisode={handleSelectEpisode}
+          />
+        )}
 
-      <TonightsPickModal
-        pick={
-          tonightsPick
-            ? items.find((i) => i.id === tonightsPick.id && i.bucket === 'up_next') ?? null
-            : null
-        }
-        candidateCount={upNextItems.length}
-        filterSummary={upNextFilterSummary}
-        onClose={() => setTonightsPick(null)}
-        onReroll={() => drawTonightsPick(tonightsPick?.id)}
-        onStartWatching={handleStartWatchingFromPick}
-        onOpenDetails={(selected) => {
-          setTonightsPick(null);
-          setDetailsItem(selected);
-        }}
-      />
+        {tonightsPick && (
+          <TonightsPickModal
+            pick={
+              items.find((i) => i.id === tonightsPick.id && i.bucket === 'up_next') ?? null
+            }
+            candidateCount={upNextItems.length}
+            filterSummary={upNextFilterSummary}
+            onClose={() => setTonightsPick(null)}
+            onReroll={() => drawTonightsPick(tonightsPick?.id)}
+            onStartWatching={handleStartWatchingFromPick}
+            onOpenDetails={(selected) => {
+              setTonightsPick(null);
+              setDetailsItem(selected);
+            }}
+          />
+        )}
+      </Suspense>
       </div>
     </div>
   );

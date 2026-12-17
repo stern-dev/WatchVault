@@ -5,7 +5,8 @@ export const KenyanBackdrop: React.FC = () => {
   return (
     <div
       aria-hidden="true"
-      className="fixed inset-0 z-0 pointer-events-none overflow-hidden bg-[#070709]"
+      className="fixed inset-0 z-0 pointer-events-none overflow-hidden bg-[#070709] transform-gpu"
+      style={{ contain: 'strict' }}
     >
       {/* Savannah Gold atmospheric dusk glow (top-right) */}
       <div

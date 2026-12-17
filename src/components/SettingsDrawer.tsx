@@ -1,11 +1,14 @@
 import React, { useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Download,
+  Loader2,
   Lock,
   LogOut,
   Plus,
   RotateCcw,
   Tag,
+  Trash2,
   Upload,
   X,
 } from 'lucide-react';
@@ -15,6 +18,7 @@ import { MaasaiBeadDivider } from './KenyanMotifs';
 
 interface SettingsDrawerProps {
   open: boolean;
+  isOnline: boolean;
   userEmail: string | null;
   items: MediaItem[];
   sourceTags: string[];
@@ -25,10 +29,12 @@ interface SettingsDrawerProps {
   onImportBackup: (rawItems: unknown[]) => Promise<{ imported: number; skipped: number }>;
   onLockApp: () => void;
   onSignOut: () => void;
+  onDeleteAccount: (onStep?: (stepLabel: string) => void) => Promise<void>;
 }
 
 export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   open,
+  isOnline,
   userEmail,
   items,
   sourceTags,
@@ -39,11 +45,18 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   onImportBackup,
   onLockApp,
   onSignOut,
+  onDeleteAccount,
 }) => {
   const [newSourceTag, setNewSourceTag] = useState('');
   const [newCustomTag, setNewCustomTag] = useState('');
   const [importStatus, setImportStatus] = useState('');
   const [importing, setImporting] = useState(false);
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [backupDownloaded, setBackupDownloaded] = useState(false);
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  const [deleteStepLabel, setDeleteStepLabel] = useState('');
+  const [deleteError, setDeleteError] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   if (!open) return null;
@@ -131,6 +144,36 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
     } finally {
       setImporting(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const openDeleteModal = () => {
+    setDeleteConfirmText('');
+    setBackupDownloaded(false);
+    setDeleteError('');
+    setDeleteStepLabel('');
+    setDeleteModalOpen(true);
+  };
+
+  const closeDeleteModal = () => {
+    if (deletingAccount) return;
+    setDeleteModalOpen(false);
+  };
+
+  const handleConfirmDeleteAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isOnline || deletingAccount || deleteConfirmText.trim() !== 'DELETE') return;
+    setDeletingAccount(true);
+    setDeleteError('');
+    setDeleteStepLabel('Preparing account removal...');
+    try {
+      await onDeleteAccount((stepLabel) => setDeleteStepLabel(stepLabel));
+      setDeleteModalOpen(false);
+    } catch (err: any) {
+      setDeleteError(err?.message || 'Could not delete your account. Please try again.');
+    } finally {
+      setDeletingAccount(false);
+      setDeleteStepLabel('');
     }
   };
 
@@ -344,8 +387,164 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               )}
             </div>
           </section>
+          {/* Danger Zone */}
+          {userEmail && (
+            <section className="space-y-3">
+              <h3 className="text-xs font-semibold text-rose-400/90">Danger Zone</h3>
+              <div className="rounded-2xl border border-rose-500/25 bg-rose-950/15 p-4 space-y-3">
+                <p className="text-xs text-zinc-400 leading-relaxed">
+                  Permanently delete your WatchVault account, all{' '}
+                  <span className="font-mono tabular-nums text-zinc-200">{items.length}</span>{' '}
+                  synced cloud {items.length === 1 ? 'title' : 'titles'}, and all cached data, presets, and PIN access on this device.
+                </p>
+                <button
+                  type="button"
+                  onClick={openDeleteModal}
+                  className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-rose-500/15 border border-rose-400/40 hover:bg-rose-500/25 text-sm font-medium text-rose-200 transition-colors whitespace-nowrap"
+                >
+                  <Trash2 className="w-4 h-4 text-rose-400" />
+                  Delete Account
+                </button>
+              </div>
+            </section>
+          )}
         </div>
       </div>
+
+      {deleteModalOpen && (
+        <div
+          className="fixed inset-0 z-[60] bg-black/75 backdrop-blur-md flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-account-title"
+        >
+          <div className="w-full max-w-md glass-panel-elevated rounded-3xl border border-white/[0.12] overflow-hidden shadow-2xl">
+            <div className="border-b border-white/[0.08]">
+              <div className="px-5 py-4 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-xl bg-rose-500/15 border border-rose-400/35 flex items-center justify-center shrink-0">
+                    <AlertTriangle className="w-5 h-5 text-rose-400" />
+                  </div>
+                  <div className="min-w-0">
+                    <h2
+                      id="delete-account-title"
+                      className="font-display font-semibold text-base text-zinc-50 truncate"
+                    >
+                      Delete WatchVault Account
+                    </h2>
+                    <p className="text-xs text-zinc-400 truncate">{userEmail}</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={deletingAccount}
+                  onClick={closeDeleteModal}
+                  aria-label="Cancel account deletion"
+                  className="min-h-[44px] min-w-[44px] -mr-2 flex items-center justify-center rounded-xl text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.08] disabled:opacity-40"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+              <MaasaiBeadDivider className="w-full h-[2px] opacity-75" />
+            </div>
+
+            <form onSubmit={handleConfirmDeleteAccount} className="p-5 space-y-4">
+              <p className="text-xs text-zinc-300 leading-relaxed">
+                This action is permanent and cannot be undone. It will delete all{' '}
+                <span className="font-mono tabular-nums font-semibold text-zinc-100">
+                  {items.length}
+                </span>{' '}
+                cloud-synced {items.length === 1 ? 'title' : 'titles'}, remove your Google-linked authentication profile, and wipe cached data, tag presets, and PIN access from this device.
+              </p>
+
+              <div className="rounded-2xl glass-subtle p-3.5 space-y-2">
+                <button
+                  type="button"
+                  disabled={deletingAccount}
+                  onClick={() => {
+                    handleExport();
+                    setBackupDownloaded(true);
+                  }}
+                  className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl glass-input text-xs font-medium text-zinc-100 hover:bg-white/[0.08] disabled:opacity-50 transition-colors whitespace-nowrap"
+                >
+                  <Download className="w-4 h-4 text-emerald-400" />
+                  Download Backup First (.json)
+                </button>
+                {backupDownloaded && (
+                  <p className="text-[11px] text-emerald-300 text-center">
+                    Backup downloaded to your device.
+                  </p>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="delete-confirm-input"
+                  className="block text-xs font-medium text-zinc-300"
+                >
+                  Type <span className="font-mono font-semibold text-rose-300">DELETE</span> to confirm
+                </label>
+                <input
+                  id="delete-confirm-input"
+                  type="text"
+                  autoComplete="off"
+                  spellCheck={false}
+                  disabled={deletingAccount}
+                  value={deleteConfirmText}
+                  onChange={(e) => setDeleteConfirmText(e.target.value)}
+                  placeholder="DELETE"
+                  className="w-full h-11 px-3.5 rounded-xl glass-input font-mono text-sm text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-rose-400/80"
+                />
+                <p className="text-[11px] text-zinc-400 leading-relaxed">
+                  Google may ask you to verify your sign-in in a popup before your data is erased.
+                </p>
+              </div>
+
+              {!isOnline && (
+                <div className="rounded-xl bg-rose-500/15 border border-rose-500/35 px-3.5 py-2.5 text-xs text-rose-200">
+                  Connect to the internet to delete your cloud library and account.
+                </div>
+              )}
+
+              {deleteError && (
+                <div className="rounded-xl bg-rose-500/15 border border-rose-500/35 px-3.5 py-2.5 text-xs text-rose-200 leading-relaxed">
+                  {deleteError}
+                </div>
+              )}
+
+              <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2.5 pt-1">
+                <button
+                  type="button"
+                  disabled={deletingAccount}
+                  onClick={closeDeleteModal}
+                  className="w-full sm:w-auto min-h-[44px] px-4 rounded-xl glass-input text-xs font-medium text-zinc-200 hover:bg-white/[0.08] disabled:opacity-45 flex items-center justify-center transition-colors whitespace-nowrap"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={
+                    !isOnline || deletingAccount || deleteConfirmText.trim() !== 'DELETE'
+                  }
+                  className="w-full sm:w-auto min-h-[44px] px-4 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:bg-rose-600/40 disabled:text-zinc-300/60 text-xs font-semibold text-white flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+                >
+                  {deletingAccount ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>{deleteStepLabel || 'Deleting account...'}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Trash2 className="w-4 h-4" />
+                      <span>Permanently Delete Account</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
