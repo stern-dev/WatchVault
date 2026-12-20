@@ -3,26 +3,27 @@ import crypto from 'crypto';
 import express, { Express, NextFunction, Request, Response } from 'express';
 
 const TMDB_BASE = 'https://api.themoviedb.org/3';
-const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+const FALLBACK_SESSION_SECRET = crypto.randomBytes(32).toString('hex');
 
-function getConfiguredPin(): string {
-  const raw = (process.env.APP_PIN || '').trim();
-  return /^\d{4}$/.test(raw) ? raw : '1234';
+export type SecretName = 'TMDB_API_KEY' | 'APP_PIN' | 'SESSION_SECRET';
+
+export interface ApiAppOptions {
+  getSecret?: (name: SecretName) => string | undefined;
 }
 
 function sha256(value: string): Buffer {
   return crypto.createHash('sha256').update(value).digest();
 }
 
-function signPinToken(pin: string): string {
+function signPinToken(pin: string, sessionSecret: string): string {
   const issuedAt = Date.now().toString();
   const pinTag = sha256(`pin:${pin}`).toString('hex').slice(0, 12);
   const payload = `${issuedAt}.${pinTag}`;
-  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('hex');
+  const sig = crypto.createHmac('sha256', sessionSecret).update(payload).digest('hex');
   return `${payload}.${sig}`;
 }
 
-function verifyPinToken(token: string, expectedPin: string): boolean {
+function verifyPinToken(token: string, expectedPin: string, sessionSecret: string): boolean {
   if (typeof token !== 'string') return false;
   const parts = token.split('.');
   if (parts.length !== 3) return false;
@@ -35,44 +36,63 @@ function verifyPinToken(token: string, expectedPin: string): boolean {
     return false;
   }
   const expectedSig = crypto
-    .createHmac('sha256', SESSION_SECRET)
+    .createHmac('sha256', sessionSecret)
     .update(`${issuedAt}.${pinTag}`)
     .digest('hex');
   return crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expectedSig));
 }
 
-function getTmdbKey(): string | null {
-  const key = (process.env.TMDB_API_KEY || '').trim();
-  if (!key || key === 'MY_TMDB_API_KEY') return null;
-  return key;
-}
+export function createApiApp(options?: ApiAppOptions): Express {
+  const readSecret = (name: SecretName): string => {
+    try {
+      const val = options?.getSecret ? options.getSecret(name) : undefined;
+      if (typeof val === 'string' && val.trim()) {
+        return val.trim();
+      }
+    } catch {
+      // Fallback to process.env if secret accessor is unavailable outside runtime
+    }
+    return (process.env[name] || '').trim();
+  };
 
-async function fetchTmdbJson(endpointPath: string): Promise<any> {
-  const apiKey = getTmdbKey();
-  if (!apiKey) {
-    const err = new Error('TMDB_API_KEY is not configured in environment secrets.');
-    (err as Error & { status?: number }).status = 503;
-    throw err;
-  }
-  const separator = endpointPath.includes('?') ? '&' : '?';
-  const url = `${TMDB_BASE}${endpointPath}${separator}api_key=${encodeURIComponent(apiKey)}`;
-  const response = await fetch(url, {
-    headers: { Accept: 'application/json' },
-  });
-  if (!response.ok) {
-    const err = new Error(`TMDB request failed with status ${response.status}`);
-    (err as Error & { status?: number }).status = response.status === 404 ? 404 : 502;
-    throw err;
-  }
-  return response.json();
-}
+  const getSessionSecret = (): string => readSecret('SESSION_SECRET') || FALLBACK_SESSION_SECRET;
 
-export function createApiApp(): Express {
+  const getConfiguredPin = (): string => {
+    const raw = readSecret('APP_PIN');
+    return /^\d{4}$/.test(raw) ? raw : '1234';
+  };
+
+  const getTmdbKey = (): string | null => {
+    const key = readSecret('TMDB_API_KEY');
+    if (!key || key === 'MY_TMDB_API_KEY') return null;
+    return key;
+  };
+
+  const fetchTmdbJson = async (endpointPath: string): Promise<any> => {
+    const apiKey = getTmdbKey();
+    if (!apiKey) {
+      const err = new Error('TMDB_API_KEY is not configured in environment secrets.');
+      (err as Error & { status?: number }).status = 503;
+      throw err;
+    }
+    const separator = endpointPath.includes('?') ? '&' : '?';
+    const url = `${TMDB_BASE}${endpointPath}${separator}api_key=${encodeURIComponent(apiKey)}`;
+    const response = await fetch(url, {
+      headers: { Accept: 'application/json' },
+    });
+    if (!response.ok) {
+      const err = new Error(`TMDB request failed with status ${response.status}`);
+      (err as Error & { status?: number }).status = response.status === 404 ? 404 : 502;
+      throw err;
+    }
+    return response.json();
+  };
+
   const app = express();
   const jsonParser = express.json({ limit: '1mb' });
 
   app.use((req: Request, res: Response, next: NextFunction) => {
-    if (req.body !== undefined && typeof req.body === 'object') {
+    if (req.body !== undefined && req.body !== null && !Buffer.isBuffer(req.body)) {
       next();
       return;
     }
@@ -97,7 +117,7 @@ export function createApiApp(): Express {
       res.status(401).json({ error: 'Incorrect PIN.' });
       return;
     }
-    const token = signPinToken(configuredPin);
+    const token = signPinToken(configuredPin, getSessionSecret());
     res.json({ verified: true, token });
   });
 
@@ -105,7 +125,7 @@ export function createApiApp(): Express {
   app.post('/api/pin/validate', (req: Request, res: Response) => {
     const token = typeof req.body?.token === 'string' ? req.body.token : '';
     const configuredPin = getConfiguredPin();
-    if (!verifyPinToken(token, configuredPin)) {
+    if (!verifyPinToken(token, configuredPin, getSessionSecret())) {
       res.status(401).json({ valid: false });
       return;
     }
